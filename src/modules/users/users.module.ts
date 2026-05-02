@@ -5,10 +5,12 @@ import { UsersController } from './users.controller';
 import { User } from './entities/user.entity';
 import { StaffProfile } from './entities/staff-profile.entity';
 import { ParentProfile } from './entities/parent-profile.entity';
+import { UserManagementService } from './services/user-management.service';
+import { UserLookupService } from './services/user-lookup.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([User, StaffProfile, ParentProfile])],
   controllers: [UsersController],
-  providers: [UsersService],
+  providers: [UsersService, UserManagementService, UserLookupService],
 })
 export class UsersModule {}

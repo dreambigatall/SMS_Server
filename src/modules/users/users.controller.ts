@@ -1,4 +1,12 @@
-import { Controller, Get, Body, Patch, Param, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Body,
+  Patch,
+  Param,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { UsersService } from './users.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UpdateStaffProfileDto } from './dto/update-staff-profile.dto';
@@ -10,6 +18,7 @@ import {
   CurrentUser as CurrentUserDecorator,
   CurrentUser,
 } from '../auth/decorators/current-user.decorator';
+import { PaginationQueryDto } from '../../common/dtos/pagination.dto';
 
 @Controller('users')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -18,14 +27,20 @@ export class UsersController {
 
   @Get()
   @RequirePermissions('approve_users')
-  findAll(@CurrentUserDecorator() user: CurrentUser) {
-    return this.usersService.findAll(user.schoolId);
+  findAll(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Query() pagination: PaginationQueryDto,
+  ) {
+    return this.usersService.findAll(user.schoolId, pagination);
   }
 
   @Get('pending')
   @RequirePermissions('approve_users')
-  findPending(@CurrentUserDecorator() user: CurrentUser) {
-    return this.usersService.findPendingApprovals(user.schoolId);
+  findPending(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Query() pagination: PaginationQueryDto,
+  ) {
+    return this.usersService.findPendingApprovals(user.schoolId, pagination);
   }
 
   @Get(':id')
@@ -35,6 +50,7 @@ export class UsersController {
   }
 
   @Patch(':id')
+  @RequirePermissions('approve_users')
   update(
     @CurrentUserDecorator() user: CurrentUser,
     @Param('id') id: string,
@@ -44,6 +60,7 @@ export class UsersController {
   }
 
   @Patch(':id/staff-profile')
+  @RequirePermissions('approve_users')
   updateStaffProfile(
     @CurrentUserDecorator() user: CurrentUser,
     @Param('id') userId: string,
@@ -53,6 +70,7 @@ export class UsersController {
   }
 
   @Patch(':id/parent-profile')
+  @RequirePermissions('approve_users')
   updateParentProfile(
     @CurrentUserDecorator() user: CurrentUser,
     @Param('id') userId: string,

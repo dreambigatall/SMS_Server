@@ -93,23 +93,109 @@ export class InviteCodesService {
     });
   }
 
-  findAll() {
-    return `This action returns all inviteCodes`;
+  async findAll(schoolId: string) {
+    return await this.inviteCodesRepo.find({
+      where: { schoolId },
+      relations: { role: true, linkedStudent: true },
+      order: { createdAt: 'DESC' },
+    });
   }
 
-  findOne(id: number) {
-    return `This action returns a #${id} inviteCode`;
+  async findOne(schoolId: string, id: string) {
+    const inviteCode = await this.inviteCodesRepo.findOne({
+      where: { id, schoolId },
+      relations: { role: true, linkedStudent: true },
+    });
+    if (!inviteCode) throw new NotFoundException('Invite code not found');
+    return inviteCode;
   }
 
-  update(id: number, updateInviteCodeDto: UpdateInviteCodeDto) {
-    return {
-      message: `This action updates a #${id} inviteCode`,
-      data: updateInviteCodeDto,
-    };
+  async update(schoolId: string, id: string, dto: UpdateInviteCodeDto) {
+    if (dto.profileType === ProfileType.PARENT && !dto.linkedStudentId) {
+      throw new BadRequestException(
+        'linkedStudentId is required when profileType is PARENT',
+      );
+    }
+    if (dto.profileType === ProfileType.STAFF && dto.linkedStudentId) {
+      throw new BadRequestException(
+        'linkedStudentId must not be set when profileType is STAFF',
+      );
+    }
+
+    return await this.dataSource.transaction(async (manager) => {
+      const inviteCodesRepo = manager.getRepository(InviteCode);
+      const rolesRepo = manager.getRepository(Role);
+      const studentsRepo = manager.getRepository(Student);
+
+      const inviteCode = await inviteCodesRepo.findOne({
+        where: { id, schoolId },
+      });
+      if (!inviteCode) throw new NotFoundException('Invite code not found');
+
+      if (dto.roleId) {
+        const role = await rolesRepo.findOne({
+          where: { id: dto.roleId, schoolId },
+        });
+        if (!role) throw new NotFoundException('Role not found for this school');
+        inviteCode.roleId = role.id;
+      }
+
+      const nextProfileType = dto.profileType ?? inviteCode.profileType;
+      const nextLinkedStudentId =
+        dto.linkedStudentId !== undefined
+          ? dto.linkedStudentId
+          : inviteCode.linkedStudentId;
+
+      if (nextProfileType === ProfileType.PARENT) {
+        if (!nextLinkedStudentId) {
+          throw new BadRequestException(
+            'linkedStudentId is required when profileType is PARENT',
+          );
+        }
+        const student = await studentsRepo.findOne({
+          where: { id: nextLinkedStudentId, schoolId },
+        });
+        if (!student) {
+          throw new NotFoundException('Linked student not found for this school');
+        }
+      }
+
+      if (nextProfileType === ProfileType.STAFF && nextLinkedStudentId) {
+        throw new BadRequestException(
+          'linkedStudentId must not be set when profileType is STAFF',
+        );
+      }
+
+      if (dto.profileType) {
+        inviteCode.profileType = dto.profileType;
+      }
+      if (dto.linkedStudentId !== undefined) {
+        inviteCode.linkedStudentId = dto.linkedStudentId ?? null;
+      }
+      if (dto.maxUses !== undefined) {
+        if (dto.maxUses < inviteCode.usesCount) {
+          throw new BadRequestException(
+            'maxUses cannot be lower than current usesCount',
+          );
+        }
+        inviteCode.maxUses = dto.maxUses;
+      }
+      if (dto.expiresAt !== undefined) {
+        const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
+        if (expiresAt && Number.isNaN(expiresAt.getTime())) {
+          throw new BadRequestException('expiresAt must be a valid date');
+        }
+        inviteCode.expiresAt = expiresAt;
+      }
+
+      return await inviteCodesRepo.save(inviteCode);
+    });
   }
 
-  remove(id: number) {
-    return `This action removes a #${id} inviteCode`;
+  async remove(schoolId: string, id: string) {
+    const result = await this.inviteCodesRepo.delete({ id, schoolId });
+    if (!result.affected) throw new NotFoundException('Invite code not found');
+    return { deleted: true };
   }
 
   private async generateUniqueCode(inviteCodesRepo: Repository<InviteCode>) {

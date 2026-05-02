@@ -13,6 +13,8 @@ import { Student } from '../students/entities/student.entity';
 import { Role } from '../roles/entities/role.entity';
 import { School } from '../schools/entities/school.entity';
 import { JwtStrategy } from './jwt.strategy';
+import { InviteRegistrationService } from './services/invite-registration.service';
+import { LoginSessionService } from './services/login-session.service';
 
 @Module({
   imports: [
@@ -36,6 +38,11 @@ import { JwtStrategy } from './jwt.strategy';
     ]),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy],
+  providers: [
+    AuthService,
+    JwtStrategy,
+    InviteRegistrationService,
+    LoginSessionService,
+  ],
 })
 export class AuthModule {}

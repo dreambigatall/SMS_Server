@@ -24,16 +24,19 @@ export class SchoolsController {
   }
 
   @Get()
+  @UseGuards(PlatformAdminGuard)
   findAll() {
     return this.schoolsService.findAll();
   }
 
   @Get(':id')
+  @UseGuards(PlatformAdminGuard)
   findOne(@Param('id') id: string) {
     return this.schoolsService.findOne(id);
   }
 
   @Patch(':id')
+  @UseGuards(PlatformAdminGuard)
   update(@Param('id') id: string, @Body() updateSchoolDto: UpdateSchoolDto) {
     return this.schoolsService.update(id, updateSchoolDto);
   }
@@ -46,6 +49,7 @@ export class SchoolsController {
   }
 
   @Delete(':id')
+  @UseGuards(PlatformAdminGuard)
   remove(@Param('id') id: string) {
     return this.schoolsService.remove(id);
   }

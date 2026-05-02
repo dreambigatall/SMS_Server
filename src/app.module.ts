@@ -4,6 +4,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { envValidationSchema } from './config/env.validation';
 import { DatabaseModule } from './database/database.module';
+import { CommonModule } from './common/common.module';
 import { SchoolsModule } from './modules/schools/schools.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { RolesModule } from './modules/roles/roles.module';
@@ -21,6 +22,7 @@ import { UsersModule } from './modules/users/users.module';
       },
     }),
     DatabaseModule,
+    CommonModule,
     SchoolsModule,
     AuthModule,
     RolesModule,

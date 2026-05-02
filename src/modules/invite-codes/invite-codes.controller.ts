@@ -20,12 +20,12 @@ import {
 } from '../auth/decorators/current-user.decorator';
 
 @Controller('invite-codes')
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class InviteCodesController {
   constructor(private readonly inviteCodesService: InviteCodesService) {}
 
   // Phase 5: generate an invite code tied to role + profile type.
   @Post('generate')
-  @UseGuards(JwtAuthGuard, PermissionsGuard)
   @RequirePermissions('generate_invite_codes')
   generate(
     @CurrentUserDecorator() user: CurrentUser,
@@ -35,25 +35,34 @@ export class InviteCodesController {
   }
 
   @Get()
-  findAll() {
-    return this.inviteCodesService.findAll();
+  @RequirePermissions('generate_invite_codes')
+  findAll(@CurrentUserDecorator() user: CurrentUser) {
+    return this.inviteCodesService.findAll(user.schoolId);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.inviteCodesService.findOne(+id);
+  @RequirePermissions('generate_invite_codes')
+  findOne(@CurrentUserDecorator() user: CurrentUser, @Param('id') id: string) {
+    return this.inviteCodesService.findOne(user.schoolId, id);
   }
 
   @Patch(':id')
+  @RequirePermissions('generate_invite_codes')
   update(
+    @CurrentUserDecorator() user: CurrentUser,
     @Param('id') id: string,
     @Body() updateInviteCodeDto: UpdateInviteCodeDto,
   ) {
-    return this.inviteCodesService.update(+id, updateInviteCodeDto);
+    return this.inviteCodesService.update(
+      user.schoolId,
+      id,
+      updateInviteCodeDto,
+    );
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.inviteCodesService.remove(+id);
+  @RequirePermissions('generate_invite_codes')
+  remove(@CurrentUserDecorator() user: CurrentUser, @Param('id') id: string) {
+    return this.inviteCodesService.remove(user.schoolId, id);
   }
 }

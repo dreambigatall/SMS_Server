@@ -1,11 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { UpdateUserDto } from './dto/update-user.dto';
-import { Repository } from 'typeorm';
+import { Repository, IsNull } from 'typeorm';
 import { User } from './entities/user.entity';
 import { RecordStatus } from '../../common/enums/record-status.enum';
-import { StaffProfile } from './entities/staff-profile.entity';
-import { ParentProfile } from './entities/parent-profile.entity';
+import { PaginationService } from '../../common/services/pagination.service';
+import { PaginationQueryDto } from '../../common/dtos/pagination.dto';
+import { UserManagementService } from './services/user-management.service';
+import { UserLookupService } from './services/user-lookup.service';
+import { UpdateUserDto } from './dto/update-user.dto';
 import { UpdateStaffProfileDto } from './dto/update-staff-profile.dto';
 import { UpdateParentProfileDto } from './dto/update-parent-profile.dto';
 
@@ -13,42 +15,55 @@ import { UpdateParentProfileDto } from './dto/update-parent-profile.dto';
 export class UsersService {
   constructor(
     @InjectRepository(User) private readonly usersRepo: Repository<User>,
-    @InjectRepository(StaffProfile)
-    private readonly staffProfilesRepo: Repository<StaffProfile>,
-    @InjectRepository(ParentProfile)
-    private readonly parentProfilesRepo: Repository<ParentProfile>,
+    private readonly paginationService: PaginationService,
+    private readonly userManagementService: UserManagementService,
+    private readonly userLookupService: UserLookupService,
   ) {}
 
-  async findAll(schoolId: string) {
-    const users = await this.usersRepo.find({
-      where: { schoolId },
-      order: { createdAt: 'DESC' },
+  async findAll(schoolId: string, pagination: PaginationQueryDto) {
+    const qb = this.usersRepo
+      .createQueryBuilder('user')
+      .where('user.schoolId = :schoolId', { schoolId })
+      .andWhere('user.deletedAt IS NULL');
+
+    if (pagination.search) {
+      qb.andWhere(
+        '(user.firstName ILIKE :search OR user.lastName ILIKE :search OR user.email ILIKE :search)',
+        { search: `%${pagination.search}%` },
+      );
+    }
+
+    if (pagination.status) {
+      qb.andWhere('user.status = :status', { status: pagination.status });
+    }
+
+    return this.paginationService.paginate(qb, pagination, {
+      defaultSortBy: 'user.createdAt',
     });
-    return users.map((u) => this.toSafeUser(u));
   }
 
-  async findPendingApprovals(schoolId: string) {
-    const users = await this.usersRepo.find({
-      where: { schoolId, status: RecordStatus.PENDING },
-      order: { createdAt: 'ASC' },
+  async findPendingApprovals(schoolId: string, pagination: PaginationQueryDto) {
+    const qb = this.usersRepo
+      .createQueryBuilder('user')
+      .where('user.schoolId = :schoolId', { schoolId })
+      .andWhere('user.status = :status', { status: RecordStatus.PENDING })
+      .andWhere('user.deletedAt IS NULL');
+
+    return this.paginationService.paginate(qb, pagination, {
+      defaultSortBy: 'user.createdAt',
     });
-    return users.map((u) => this.toSafeUser(u));
   }
 
   async findOne(schoolId: string, id: string) {
-    const user = await this.usersRepo.findOne({ where: { id, schoolId } });
-    if (!user) throw new NotFoundException('User not found');
+    const user = await this.userLookupService.findScopedUserOrThrow(
+      schoolId,
+      id,
+    );
     return this.toSafeUser(user);
   }
 
   async updateStatus(schoolId: string, id: string, dto: UpdateUserDto) {
-    const user = await this.usersRepo.findOne({ where: { id, schoolId } });
-    if (!user) throw new NotFoundException('User not found');
-
-    user.status = dto.status;
-    await this.usersRepo.save(user);
-
-    return { userId: user.id, status: user.status };
+    return await this.userManagementService.updateStatus(schoolId, id, dto);
   }
 
   async updateStaffProfile(
@@ -56,25 +71,11 @@ export class UsersService {
     userId: string,
     dto: UpdateStaffProfileDto,
   ) {
-    const user = await this.usersRepo.findOne({
-      where: { id: userId, schoolId },
-    });
-    if (!user) throw new NotFoundException('User not found');
-
-    const profile = await this.staffProfilesRepo.findOne({ where: { userId } });
-    if (!profile) throw new NotFoundException('Staff profile not found');
-
-    profile.employeeId = dto.employeeId ?? profile.employeeId ?? null;
-    profile.department = dto.department ?? profile.department ?? null;
-    profile.designation = dto.designation ?? profile.designation ?? null;
-    profile.qualifications =
-      dto.qualifications ?? profile.qualifications ?? null;
-    profile.joiningDate = dto.joiningDate
-      ? new Date(dto.joiningDate)
-      : (profile.joiningDate ?? null);
-    profile.salaryGrade = dto.salaryGrade ?? profile.salaryGrade ?? null;
-
-    return await this.staffProfilesRepo.save(profile);
+    return await this.userManagementService.updateStaffProfile(
+      schoolId,
+      userId,
+      dto,
+    );
   }
 
   async updateParentProfile(
@@ -82,21 +83,11 @@ export class UsersService {
     userId: string,
     dto: UpdateParentProfileDto,
   ) {
-    const user = await this.usersRepo.findOne({
-      where: { id: userId, schoolId },
-    });
-    if (!user) throw new NotFoundException('User not found');
-
-    const profile = await this.parentProfilesRepo.findOne({
-      where: { userId },
-    });
-    if (!profile) throw new NotFoundException('Parent profile not found');
-
-    profile.occupation = dto.occupation ?? profile.occupation ?? null;
-    profile.homeAddress = dto.homeAddress ?? profile.homeAddress ?? null;
-    profile.nationalId = dto.nationalId ?? profile.nationalId ?? null;
-
-    return await this.parentProfilesRepo.save(profile);
+    return await this.userManagementService.updateParentProfile(
+      schoolId,
+      userId,
+      dto,
+    );
   }
 
   private toSafeUser(user: User) {
