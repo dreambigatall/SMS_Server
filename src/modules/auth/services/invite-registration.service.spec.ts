@@ -70,6 +70,7 @@ describe('InviteRegistrationService', () => {
   it('maps duplicate-user errors to an email conflict', async () => {
     const inviteCodesRepo = {
       findOne: jest.fn().mockResolvedValue({
+        id: 'invite-1',
         code: 'INV-1',
         schoolId: 'school-1',
         roleId: 'role-1',
@@ -91,7 +92,16 @@ describe('InviteRegistrationService', () => {
         .mockReturnValueOnce(usersRepo)
         .mockReturnValueOnce({})
         .mockReturnValueOnce({})
-        .mockReturnValueOnce({}),
+        .mockReturnValueOnce({})
+        .mockReturnValueOnce({
+          createQueryBuilder: jest.fn().mockReturnValue({
+            innerJoin: jest.fn().mockReturnThis(),
+            where: jest.fn().mockReturnThis(),
+            andWhere: jest.fn().mockReturnThis(),
+            getMany: jest.fn().mockResolvedValue([{ id: 'role-1' }]),
+          }),
+          findOne: jest.fn().mockResolvedValue({ id: 'role-1' }),
+        }),
     };
     dataSource.transaction.mockImplementation(async (cb) => cb(manager));
 

@@ -10,6 +10,7 @@ import { UserLookupService } from './services/user-lookup.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UpdateStaffProfileDto } from './dto/update-staff-profile.dto';
 import { UpdateParentProfileDto } from './dto/update-parent-profile.dto';
+import { UpdateUserRolesDto } from './dto/update-user-roles.dto';
 
 @Injectable()
 export class UsersService {
@@ -23,6 +24,9 @@ export class UsersService {
   async findAll(schoolId: string, pagination: PaginationQueryDto) {
     const qb = this.usersRepo
       .createQueryBuilder('user')
+      .leftJoinAndSelect('user.roles', 'roles')
+      .leftJoinAndSelect('user.staffProfile', 'staffProfile')
+      .leftJoinAndSelect('user.parentProfile', 'parentProfile')
       .where('user.schoolId = :schoolId', { schoolId })
       .andWhere('user.deletedAt IS NULL');
 
@@ -37,28 +41,44 @@ export class UsersService {
       qb.andWhere('user.status = :status', { status: pagination.status });
     }
 
-    return this.paginationService.paginate(qb, pagination, {
+    const result = await this.paginationService.paginate(qb, pagination, {
       defaultSortBy: 'user.createdAt',
     });
+    return {
+      ...result,
+      data: result.data.map((user) => this.toSafeUser(user)),
+    };
   }
 
   async findPendingApprovals(schoolId: string, pagination: PaginationQueryDto) {
     const qb = this.usersRepo
       .createQueryBuilder('user')
+      .leftJoinAndSelect('user.roles', 'roles')
+      .leftJoinAndSelect('user.staffProfile', 'staffProfile')
+      .leftJoinAndSelect('user.parentProfile', 'parentProfile')
       .where('user.schoolId = :schoolId', { schoolId })
       .andWhere('user.status = :status', { status: RecordStatus.PENDING })
       .andWhere('user.deletedAt IS NULL');
 
-    return this.paginationService.paginate(qb, pagination, {
+    const result = await this.paginationService.paginate(qb, pagination, {
       defaultSortBy: 'user.createdAt',
     });
+    return {
+      ...result,
+      data: result.data.map((user) => this.toSafeUser(user)),
+    };
   }
 
   async findOne(schoolId: string, id: string) {
-    const user = await this.userLookupService.findScopedUserOrThrow(
-      schoolId,
-      id,
-    );
+    const user = await this.usersRepo.findOne({
+      where: { id, schoolId, deletedAt: IsNull() },
+      relations: {
+        roles: true,
+        staffProfile: true,
+        parentProfile: { students: true },
+      },
+    });
+    if (!user) throw new NotFoundException('User not found');
     return this.toSafeUser(user);
   }
 
@@ -90,6 +110,38 @@ export class UsersService {
     );
   }
 
+  async linkStudentToParent(
+    schoolId: string,
+    userId: string,
+    studentId: string,
+  ) {
+    return await this.userManagementService.linkStudentToParent(
+      schoolId,
+      userId,
+      studentId,
+    );
+  }
+
+  async unlinkStudentFromParent(
+    schoolId: string,
+    userId: string,
+    studentId: string,
+  ) {
+    return await this.userManagementService.unlinkStudentFromParent(
+      schoolId,
+      userId,
+      studentId,
+    );
+  }
+
+  async updateRoles(schoolId: string, id: string, dto: UpdateUserRolesDto) {
+    return this.userManagementService.updateRoles(schoolId, id, dto.roleIds);
+  }
+
+  async remove(schoolId: string, id: string, actorUserId: string) {
+    return this.userManagementService.remove(schoolId, id, actorUserId);
+  }
+
   private toSafeUser(user: User) {
     return {
       id: user.id,
@@ -100,10 +152,33 @@ export class UsersService {
       updatedById: user.updatedById,
       schoolId: user.schoolId,
       roleId: user.roleId,
+      roleIds: user.roles?.map((role) => role.id) ?? [user.roleId],
+      roles:
+        user.roles?.map((role) => ({ id: role.id, name: role.name })) ?? [],
       email: user.email,
       firstName: user.firstName,
       lastName: user.lastName,
       phoneNumber: user.phoneNumber,
+      profileType: user.staffProfile
+        ? 'STAFF'
+        : user.parentProfile
+          ? 'PARENT'
+          : null,
+      staffProfile: user.staffProfile ?? null,
+      parentProfile: user.parentProfile
+        ? {
+            id: user.parentProfile.id,
+            occupation: user.parentProfile.occupation ?? null,
+            homeAddress: user.parentProfile.homeAddress ?? null,
+            nationalId: user.parentProfile.nationalId ?? null,
+            students: (user.parentProfile.students ?? []).map((student) => ({
+              id: student.id,
+              firstName: student.firstName,
+              lastName: student.lastName,
+              admissionNumber: student.admissionNumber,
+            })),
+          }
+        : null,
     };
   }
 }

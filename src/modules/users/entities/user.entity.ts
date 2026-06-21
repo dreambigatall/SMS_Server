@@ -1,5 +1,13 @@
 import { BaseEntity } from '../../../common/entities/base.entity';
-import { Column, Entity, Index, ManyToOne, OneToOne } from 'typeorm';
+import {
+  Column,
+  Entity,
+  Index,
+  JoinTable,
+  ManyToMany,
+  ManyToOne,
+  OneToOne,
+} from 'typeorm';
 import { School } from '../../schools/entities/school.entity';
 import { Role } from '../../roles/entities/role.entity';
 import { StaffProfile } from './staff-profile.entity';
@@ -20,6 +28,14 @@ export class User extends BaseEntity {
   @ManyToOne(() => Role, (role) => role.users, { onDelete: 'RESTRICT' })
   role!: Role;
 
+  @ManyToMany(() => Role, (role) => role.assignedUsers, { cascade: false })
+  @JoinTable({
+    name: 'user_roles',
+    joinColumn: { name: 'userId', referencedColumnName: 'id' },
+    inverseJoinColumn: { name: 'roleId', referencedColumnName: 'id' },
+  })
+  roles?: Role[];
+
   @Column({ type: 'varchar', length: 255 })
   email!: string;
 
@@ -34,6 +50,9 @@ export class User extends BaseEntity {
 
   @Column({ type: 'varchar', length: 30, nullable: true })
   phoneNumber?: string | null;
+
+  @Column({ type: 'int', default: 1 })
+  tokenVersion!: number;
 
   @OneToOne(() => StaffProfile, (p) => p.user, { nullable: true })
   staffProfile?: StaffProfile | null;

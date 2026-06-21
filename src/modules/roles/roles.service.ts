@@ -11,6 +11,9 @@ import { UpdateRoleDto } from './dto/update-role.dto';
 import { DataSource, In, Repository } from 'typeorm';
 import { Role } from './entities/role.entity';
 import { Permission } from './entities/permission.entity';
+import { assertNoDependencies } from '../../common/database/dependency-checks';
+import { PaginationQueryDto } from '../../common/dtos/pagination.dto';
+import { PaginationService } from '../../common/services/pagination.service';
 
 @Injectable()
 export class RolesService {
@@ -19,6 +22,7 @@ export class RolesService {
     @InjectRepository(Permission)
     private readonly permissionsRepo: Repository<Permission>,
     @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly paginationService: PaginationService,
   ) {}
 
   async create(schoolId: string, createRoleDto: CreateRoleDto) {
@@ -59,11 +63,28 @@ export class RolesService {
     });
   }
 
-  async findAll(schoolId: string) {
-    return await this.rolesRepo.find({
-      where: { schoolId },
-      relations: { permissions: true },
-      order: { createdAt: 'DESC' },
+  async findAll(schoolId: string, pagination: PaginationQueryDto) {
+    const qb = this.rolesRepo
+      .createQueryBuilder('role')
+      .leftJoinAndSelect('role.permissions', 'permissions')
+      .where('role.schoolId = :schoolId', { schoolId })
+      .andWhere('role.deletedAt IS NULL');
+
+    if (pagination.search) {
+      qb.andWhere(
+        '(role.name ILIKE :search OR role.description ILIKE :search)',
+        {
+          search: `%${pagination.search}%`,
+        },
+      );
+    }
+
+    if (pagination.status) {
+      qb.andWhere('role.status = :status', { status: pagination.status });
+    }
+
+    return this.paginationService.paginate(qb, pagination, {
+      defaultSortBy: 'role.createdAt',
     });
   }
 
@@ -86,14 +107,39 @@ export class RolesService {
         relations: { permissions: true },
       });
       if (!role) throw new NotFoundException('Role not found');
-      if (role.isSystemRole) {
-        throw new BadRequestException('System roles cannot be modified');
-      }
 
-      if (typeof updateRoleDto.name === 'string')
-        role.name = updateRoleDto.name;
-      if (typeof updateRoleDto.description === 'string') {
-        role.description = updateRoleDto.description;
+      if (role.isSystemRole) {
+        if (
+          typeof updateRoleDto.name === 'string' &&
+          updateRoleDto.name !== role.name
+        ) {
+          throw new BadRequestException('System role name cannot be modified');
+        }
+        if (
+          typeof updateRoleDto.description === 'string' &&
+          (updateRoleDto.description ?? null) !== (role.description ?? null)
+        ) {
+          throw new BadRequestException(
+            'System role description cannot be modified',
+          );
+        }
+        const isPermissionUpdate = Array.isArray(updateRoleDto.permissionIds);
+        const hasMetadataOnly =
+          !isPermissionUpdate &&
+          (typeof updateRoleDto.name === 'string' ||
+            typeof updateRoleDto.description === 'string');
+        if (!isPermissionUpdate && !hasMetadataOnly) {
+          throw new BadRequestException(
+            'System roles can only have their permissions updated',
+          );
+        }
+      } else {
+        if (typeof updateRoleDto.name === 'string') {
+          role.name = updateRoleDto.name;
+        }
+        if (typeof updateRoleDto.description === 'string') {
+          role.description = updateRoleDto.description;
+        }
       }
 
       if (Array.isArray(updateRoleDto.permissionIds)) {
@@ -107,7 +153,11 @@ export class RolesService {
       }
 
       try {
-        return await rolesRepo.save(role);
+        const saved = await rolesRepo.save(role);
+        if (Array.isArray(updateRoleDto.permissionIds)) {
+          await this.bumpTokenVersionForRoleUsers(manager, role.id);
+        }
+        return saved;
       } catch (err: unknown) {
         if (
           err &&
@@ -141,7 +191,74 @@ export class RolesService {
       throw new BadRequestException('System roles cannot be deleted');
     }
 
-    await this.rolesRepo.delete({ id, schoolId });
+    await assertNoDependencies(
+      this.dataSource,
+      [
+        {
+          name: 'users_primary_role',
+          table: 'users',
+          where: `"roleId" = $1 AND "deletedAt" IS NULL`,
+          params: [id],
+        },
+        {
+          name: 'users_additional_roles',
+          table: 'user_roles',
+          where: `
+            "roleId" = $1
+            AND "userId" IN (
+              SELECT "id"
+              FROM "users"
+              WHERE "deletedAt" IS NULL
+            )
+          `,
+          params: [id],
+        },
+        {
+          name: 'invite_codes_primary_role',
+          table: 'invite_codes',
+          where: `"roleId" = $1 AND "deletedAt" IS NULL`,
+          params: [id],
+        },
+        {
+          name: 'invite_code_roles',
+          table: 'invite_code_roles',
+          where: `
+            "roleId" = $1
+            AND "inviteCodeId" IN (
+              SELECT "id"
+              FROM "invite_codes"
+              WHERE "deletedAt" IS NULL
+            )
+          `,
+          params: [id],
+        },
+      ],
+      'Role cannot be deleted because users or invite codes still depend on it',
+    );
+
+    await this.dataSource.transaction(async (manager) => {
+      await this.bumpTokenVersionForRoleUsers(manager, id);
+      await manager.getRepository(Role).softDelete({ id, schoolId });
+    });
     return { deleted: true };
+  }
+
+  private async bumpTokenVersionForRoleUsers(
+    manager: Pick<DataSource, 'query'>,
+    roleId: string,
+  ) {
+    await manager.query(
+      `
+        UPDATE "users"
+        SET "tokenVersion" = "tokenVersion" + 1
+        WHERE "roleId" = $1
+          OR "id" IN (
+            SELECT "userId"
+            FROM "user_roles"
+            WHERE "roleId" = $1
+          )
+      `,
+      [roleId],
+    );
   }
 }

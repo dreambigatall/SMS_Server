@@ -1,22 +1,21 @@
-import {
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { CreateSchoolDto } from './dto/create-school.dto';
 import { UpdateSchoolDto } from './dto/update-school.dto';
 import { School } from './entities/school.entity';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { RecordStatus } from '../../common/enums/record-status.enum';
 import { SchoolOnboardingService } from './services/school-onboarding.service';
 import { SchoolApprovalService } from './services/school-approval.service';
 import { SchoolLookupService } from './services/school-lookup.service';
+import { assertNoDependencies } from '../../common/database/dependency-checks';
 
 @Injectable()
 export class SchoolsService {
   constructor(
     @InjectRepository(School)
     private readonly schoolsRepo: Repository<School>,
+    @InjectDataSource() private readonly dataSource: DataSource,
     private readonly schoolOnboardingService: SchoolOnboardingService,
     private readonly schoolApprovalService: SchoolApprovalService,
     private readonly schoolLookupService: SchoolLookupService,
@@ -52,7 +51,44 @@ export class SchoolsService {
   }
 
   async remove(id: string) {
-    const result = await this.schoolsRepo.delete({ id });
+    await this.findOne(id);
+    await assertNoDependencies(
+      this.dataSource,
+      [
+        {
+          name: 'users',
+          table: 'users',
+          where: `"schoolId" = $1 AND "deletedAt" IS NULL`,
+          params: [id],
+        },
+        {
+          name: 'students',
+          table: 'students',
+          where: `"schoolId" = $1 AND "deletedAt" IS NULL`,
+          params: [id],
+        },
+        {
+          name: 'roles',
+          table: 'roles',
+          where: `"schoolId" = $1 AND "deletedAt" IS NULL`,
+          params: [id],
+        },
+        {
+          name: 'invite_codes',
+          table: 'invite_codes',
+          where: `"schoolId" = $1 AND "deletedAt" IS NULL`,
+          params: [id],
+        },
+        {
+          name: 'academic_years',
+          table: 'academic_years',
+          where: `"schoolId" = $1 AND "deletedAt" IS NULL`,
+          params: [id],
+        },
+      ],
+      'School cannot be deleted because tenant data still exists',
+    );
+    const result = await this.schoolsRepo.softDelete({ id });
     if (!result.affected) throw new NotFoundException('School not found');
     return { deleted: true };
   }

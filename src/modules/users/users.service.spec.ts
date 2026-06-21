@@ -15,6 +15,8 @@ describe('UsersService', () => {
     updateStatus: jest.Mock;
     updateStaffProfile: jest.Mock;
     updateParentProfile: jest.Mock;
+    updateRoles: jest.Mock;
+    remove: jest.Mock;
   };
   let userLookupService: {
     findScopedUserOrThrow: jest.Mock;
@@ -31,6 +33,8 @@ describe('UsersService', () => {
       updateStatus: jest.fn(),
       updateStaffProfile: jest.fn(),
       updateParentProfile: jest.fn(),
+      updateRoles: jest.fn(),
+      remove: jest.fn(),
     };
     userLookupService = {
       findScopedUserOrThrow: jest.fn(),
@@ -115,16 +119,53 @@ describe('UsersService', () => {
   });
 
   it('delegates scoped user lookups to the lookup helper', async () => {
-    userLookupService.findScopedUserOrThrow.mockRejectedValue(
+    usersRepo.findOne!.mockResolvedValue(null);
+
+    await expect(service.findOne('school-1', 'user-1')).rejects.toThrow(
       new NotFoundException('User not found'),
     );
+    expect(usersRepo.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: 'user-1',
+          schoolId: 'school-1',
+        }),
+        relations: { roles: true, staffProfile: true, parentProfile: true },
+      }),
+    );
+  });
+
+  it('delegates role updates to the user management workflow', async () => {
+    userManagementService.updateRoles.mockResolvedValue({
+      userId: 'user-1',
+      roleIds: ['role-1', 'role-2'],
+    });
 
     await expect(
-      service.findOne('school-1', 'user-1'),
-    ).rejects.toThrow(new NotFoundException('User not found'));
-    expect(userLookupService.findScopedUserOrThrow).toHaveBeenCalledWith(
+      service.updateRoles('school-1', 'user-1', {
+        roleIds: ['role-1', 'role-2'],
+      }),
+    ).resolves.toEqual({
+      userId: 'user-1',
+      roleIds: ['role-1', 'role-2'],
+    });
+    expect(userManagementService.updateRoles).toHaveBeenCalledWith(
       'school-1',
       'user-1',
+      ['role-1', 'role-2'],
+    );
+  });
+
+  it('delegates user removal to the user management workflow', async () => {
+    userManagementService.remove.mockResolvedValue({ deleted: true });
+
+    await expect(
+      service.remove('school-1', 'user-1', 'admin-1'),
+    ).resolves.toEqual({ deleted: true });
+    expect(userManagementService.remove).toHaveBeenCalledWith(
+      'school-1',
+      'user-1',
+      'admin-1',
     );
   });
 });

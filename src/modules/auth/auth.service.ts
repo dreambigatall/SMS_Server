@@ -15,6 +15,14 @@ export class AuthService {
     return await this.loginSessionService.login(dto);
   }
 
+  async me(userId: string, schoolId: string) {
+    return await this.loginSessionService.me(userId, schoolId);
+  }
+
+  async refresh(userId: string, schoolId: string) {
+    return await this.loginSessionService.refresh(userId, schoolId);
+  }
+
   async registerWithCode(dto: RegisterWithCodeDto) {
     return await this.inviteRegistrationService.registerWithCode(dto);
   }

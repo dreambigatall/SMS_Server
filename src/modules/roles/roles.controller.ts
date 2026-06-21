@@ -5,7 +5,9 @@ import {
   Body,
   Patch,
   Param,
+  ParseUUIDPipe,
   Delete,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { RolesService } from './roles.service';
@@ -19,6 +21,7 @@ import {
   CurrentUser as CurrentUserDecorator,
   CurrentUser,
 } from '../auth/decorators/current-user.decorator';
+import { PaginationQueryDto } from '../../common/dtos/pagination.dto';
 
 @Controller('roles')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -35,19 +38,25 @@ export class RolesController {
   }
 
   @Get()
-  findAll(@CurrentUserDecorator() user: CurrentUser) {
-    return this.rolesService.findAll(user.schoolId);
+  findAll(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Query() query: PaginationQueryDto,
+  ) {
+    return this.rolesService.findAll(user.schoolId, query);
   }
 
   @Get(':id')
-  findOne(@CurrentUserDecorator() user: CurrentUser, @Param('id') id: string) {
+  findOne(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
     return this.rolesService.findOne(user.schoolId, id);
   }
 
   @Patch(':id')
   update(
     @CurrentUserDecorator() user: CurrentUser,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() updateRoleDto: UpdateRoleDto,
   ) {
     return this.rolesService.update(user.schoolId, id, updateRoleDto);
@@ -56,14 +65,17 @@ export class RolesController {
   @Patch(':id/permissions')
   assignPermissions(
     @CurrentUserDecorator() user: CurrentUser,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: AssignPermissionsDto,
   ) {
     return this.rolesService.assignPermissions(user.schoolId, id, dto);
   }
 
   @Delete(':id')
-  remove(@CurrentUserDecorator() user: CurrentUser, @Param('id') id: string) {
+  remove(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
     return this.rolesService.remove(user.schoolId, id);
   }
 }

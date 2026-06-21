@@ -42,4 +42,32 @@ describe('PermissionsGuard', () => {
       new ForbiddenException('Missing permission: edit_students'),
     );
   });
+
+  it('allows requests when the user has one accepted permission', () => {
+    const reflector = {
+      getAllAndOverride: jest
+        .fn()
+        .mockReturnValueOnce(undefined)
+        .mockReturnValueOnce(['view_academics', 'manage_sections']),
+    } as unknown as Reflector;
+    const guard = new PermissionsGuard(reflector);
+
+    expect(guard.canActivate(getContext(['view_academics']))).toBe(true);
+  });
+
+  it('rejects requests when the user lacks all accepted permissions', () => {
+    const reflector = {
+      getAllAndOverride: jest
+        .fn()
+        .mockReturnValueOnce(undefined)
+        .mockReturnValueOnce(['view_academics', 'manage_sections']),
+    } as unknown as Reflector;
+    const guard = new PermissionsGuard(reflector);
+
+    expect(() => guard.canActivate(getContext(['view_students']))).toThrow(
+      new ForbiddenException(
+        'Missing one of permissions: view_academics, manage_sections',
+      ),
+    );
+  });
 });

@@ -1,13 +1,17 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
+import { AppBadRequestException } from '../../common/errors/app-exceptions';
 import { StudentsService } from './students.service';
 import { Student } from './entities/student.entity';
+import { PaginationService } from '../../common/services/pagination.service';
 
 type MockRepo = Partial<Record<keyof Repository<Student>, jest.Mock>>;
 
 describe('StudentsService', () => {
   let service: StudentsService;
   let repo: MockRepo;
+  let dependencyRepo: { count: jest.Mock };
+  let paginationService: Pick<PaginationService, 'paginate'>;
 
   beforeEach(() => {
     repo = {
@@ -15,10 +19,26 @@ describe('StudentsService', () => {
       save: jest.fn(),
       find: jest.fn(),
       findOne: jest.fn(),
-      delete: jest.fn(),
+      softDelete: jest.fn(),
+      createQueryBuilder: jest.fn(),
+    };
+    dependencyRepo = { count: jest.fn().mockResolvedValue(0) };
+    paginationService = {
+      paginate: jest.fn().mockResolvedValue({ data: [], meta: {} }),
     };
 
-    service = new StudentsService(repo as unknown as Repository<Student>);
+    service = new StudentsService(
+      repo as unknown as Repository<Student>,
+      { findOne: jest.fn().mockResolvedValue({ id: 'year-1' }) } as never,
+      { findOne: jest.fn().mockResolvedValue({ id: 'level-1' }) } as never,
+      { findOne: jest.fn().mockResolvedValue({ id: 'stream-1' }) } as never,
+      dependencyRepo as never,
+      dependencyRepo as never,
+      dependencyRepo as never,
+      dependencyRepo as never,
+      dependencyRepo as never,
+      paginationService as PaginationService,
+    );
   });
 
   it('creates a student within the current school', async () => {
@@ -42,6 +62,9 @@ describe('StudentsService', () => {
     expect(repo.create).toHaveBeenCalledWith({
       schoolId: 'school-1',
       ...dto,
+      entryAcademicYearId: null,
+      entryClassLevelId: null,
+      entryStreamId: null,
     });
   });
 
@@ -62,14 +85,39 @@ describe('StudentsService', () => {
   });
 
   it('reads students only from the current school', async () => {
-    repo.find!.mockResolvedValue([]);
+    const qb = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+    };
+    repo.createQueryBuilder!.mockReturnValue(qb);
 
-    await service.findAll('school-1');
+    await service.findAll('school-1', {});
 
-    expect(repo.find).toHaveBeenCalledWith({
-      where: { schoolId: 'school-1' },
-      order: { createdAt: 'DESC' },
+    expect(repo.createQueryBuilder).toHaveBeenCalledWith('student');
+    expect(qb.leftJoinAndSelect).toHaveBeenCalledWith(
+      'student.entryAcademicYear',
+      'entryAcademicYear',
+    );
+    expect(qb.leftJoinAndSelect).toHaveBeenCalledWith(
+      'student.entryClassLevel',
+      'entryClassLevel',
+    );
+    expect(qb.leftJoinAndSelect).toHaveBeenCalledWith(
+      'student.entryStream',
+      'entryStream',
+    );
+    expect(qb.where).toHaveBeenCalledWith('student.schoolId = :schoolId', {
+      schoolId: 'school-1',
     });
+    expect(qb.andWhere).toHaveBeenCalledWith('student.deletedAt IS NULL');
+    expect(paginationService.paginate).toHaveBeenCalledWith(
+      qb,
+      {},
+      {
+        defaultSortBy: 'student.createdAt',
+      },
+    );
   });
 
   it('uses school scoping when reading one student', async () => {
@@ -78,7 +126,12 @@ describe('StudentsService', () => {
     await service.findOne('school-1', 'student-1');
 
     expect(repo.findOne).toHaveBeenCalledWith({
-      where: { id: 'student-1', schoolId: 'school-1' },
+      where: { id: 'student-1', schoolId: 'school-1', deletedAt: IsNull() },
+      relations: {
+        entryAcademicYear: true,
+        entryClassLevel: true,
+        entryStream: true,
+      },
     });
   });
 
@@ -91,14 +144,25 @@ describe('StudentsService', () => {
   });
 
   it('uses school scoping when deleting a student', async () => {
-    repo.delete!.mockResolvedValue({ affected: 1 });
+    repo.findOne!.mockResolvedValue({ id: 'student-1' });
+    repo.softDelete!.mockResolvedValue({ affected: 1 });
 
     await expect(service.remove('school-1', 'student-1')).resolves.toEqual({
       deleted: true,
     });
-    expect(repo.delete).toHaveBeenCalledWith({
+    expect(repo.softDelete).toHaveBeenCalledWith({
       id: 'student-1',
       schoolId: 'school-1',
     });
+  });
+
+  it('rejects delete when academic history exists', async () => {
+    repo.findOne!.mockResolvedValue({ id: 'student-1' });
+    dependencyRepo.count.mockResolvedValueOnce(1);
+
+    await expect(service.remove('school-1', 'student-1')).rejects.toThrow(
+      AppBadRequestException,
+    );
+    expect(repo.softDelete).not.toHaveBeenCalled();
   });
 });

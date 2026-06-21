@@ -1,45 +1,65 @@
-import {
-  BadRequestException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
 import { InviteCodesService } from './invite-codes.service';
 import { InviteCode } from './entities/invite-code.entity';
 import { ProfileType } from '../../common/enums/profile-type.enum';
+import { PaginationService } from '../../common/services/pagination.service';
 
-type InviteCodeRepoMock = Partial<Record<keyof Repository<InviteCode>, jest.Mock>>;
+type InviteCodeRepoMock = Partial<
+  Record<keyof Repository<InviteCode>, jest.Mock>
+>;
 
 describe('InviteCodesService', () => {
   let service: InviteCodesService;
   let inviteCodesRepo: InviteCodeRepoMock;
   let dataSource: { transaction: jest.Mock };
+  let paginationService: Pick<PaginationService, 'paginate'>;
 
   beforeEach(() => {
     inviteCodesRepo = {
       find: jest.fn(),
       findOne: jest.fn(),
-      delete: jest.fn(),
+      softDelete: jest.fn(),
+      createQueryBuilder: jest.fn(),
     };
     dataSource = {
       transaction: jest.fn(),
+    };
+    paginationService = {
+      paginate: jest.fn().mockResolvedValue({ data: [], meta: {} }),
     };
 
     service = new InviteCodesService(
       inviteCodesRepo as Repository<InviteCode>,
       dataSource as unknown as DataSource,
+      paginationService as PaginationService,
     );
   });
 
   it('scopes invite-code list queries by school', async () => {
-    inviteCodesRepo.find!.mockResolvedValue([]);
+    const qb = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+    };
+    inviteCodesRepo.createQueryBuilder!.mockReturnValue(qb);
 
-    await service.findAll('school-1');
+    await service.findAll('school-1', {});
 
-    expect(inviteCodesRepo.find).toHaveBeenCalledWith({
-      where: { schoolId: 'school-1' },
-      relations: { role: true, linkedStudent: true },
-      order: { createdAt: 'DESC' },
+    expect(inviteCodesRepo.createQueryBuilder).toHaveBeenCalledWith(
+      'inviteCode',
+    );
+    expect(qb.where).toHaveBeenCalledWith('inviteCode.schoolId = :schoolId', {
+      schoolId: 'school-1',
     });
+    expect(qb.andWhere).toHaveBeenCalledWith('inviteCode.deletedAt IS NULL');
+    expect(paginationService.paginate).toHaveBeenCalledWith(
+      qb,
+      {},
+      {
+        defaultSortBy: 'inviteCode.createdAt',
+      },
+    );
   });
 
   it('rejects reads outside the current school scope', async () => {
@@ -50,7 +70,7 @@ describe('InviteCodesService', () => {
     );
     expect(inviteCodesRepo.findOne).toHaveBeenCalledWith({
       where: { id: 'invite-1', schoolId: 'school-1' },
-      relations: { role: true, linkedStudent: true },
+      relations: { role: true, roles: true, linkedStudent: true },
     });
   });
 
@@ -103,19 +123,17 @@ describe('InviteCodesService', () => {
     await expect(
       service.update('school-1', 'invite-1', { maxUses: 1 }),
     ).rejects.toThrow(
-      new BadRequestException(
-        'maxUses cannot be lower than current usesCount',
-      ),
+      new BadRequestException('maxUses cannot be lower than current usesCount'),
     );
   });
 
   it('scopes delete operations by school', async () => {
-    inviteCodesRepo.delete!.mockResolvedValue({ affected: 1 });
+    inviteCodesRepo.softDelete!.mockResolvedValue({ affected: 1 });
 
     await expect(service.remove('school-1', 'invite-1')).resolves.toEqual({
       deleted: true,
     });
-    expect(inviteCodesRepo.delete).toHaveBeenCalledWith({
+    expect(inviteCodesRepo.softDelete).toHaveBeenCalledWith({
       id: 'invite-1',
       schoolId: 'school-1',
     });

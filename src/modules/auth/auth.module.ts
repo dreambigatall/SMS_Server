@@ -15,11 +15,13 @@ import { School } from '../schools/entities/school.entity';
 import { JwtStrategy } from './jwt.strategy';
 import { InviteRegistrationService } from './services/invite-registration.service';
 import { LoginSessionService } from './services/login-session.service';
+import { AcademicsModule } from '../academics/academics.module';
 
 @Module({
   imports: [
     ConfigModule,
     PassportModule,
+    AcademicsModule,
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
