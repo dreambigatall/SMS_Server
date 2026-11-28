@@ -8,10 +8,13 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { CreateInviteCodeDto } from './dto/create-invite-code.dto';
 import { UpdateInviteCodeDto } from './dto/update-invite-code.dto';
 import { DataSource, Repository } from 'typeorm';
+import { randomBytes } from 'crypto';
 import { InviteCode } from './entities/invite-code.entity';
 import { Role } from '../roles/entities/role.entity';
 import { Student } from '../students/entities/student.entity';
 import { ProfileType } from '../../common/enums/profile-type.enum';
+import { PaginationQueryDto } from '../../common/dtos/pagination.dto';
+import { PaginationService } from '../../common/services/pagination.service';
 
 @Injectable()
 export class InviteCodesService {
@@ -19,7 +22,19 @@ export class InviteCodesService {
     @InjectRepository(InviteCode)
     private readonly inviteCodesRepo: Repository<InviteCode>,
     @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly paginationService: PaginationService,
   ) {}
+
+  private resolveRequestedRoleIds(
+    dto: CreateInviteCodeDto | UpdateInviteCodeDto,
+  ) {
+    const roleIds = dto.roleIds?.length
+      ? dto.roleIds
+      : dto.roleId
+        ? [dto.roleId]
+        : [];
+    return [...new Set(roleIds)];
+  }
 
   async generate(
     schoolId: string,
@@ -47,10 +62,21 @@ export class InviteCodesService {
       const studentsRepo = manager.getRepository(Student);
       const inviteCodesRepo = manager.getRepository(InviteCode);
 
-      const role = await rolesRepo.findOne({
-        where: { id: dto.roleId, schoolId },
-      });
-      if (!role) throw new NotFoundException('Role not found for this school');
+      const requestedRoleIds = this.resolveRequestedRoleIds(dto);
+      if (!requestedRoleIds.length) {
+        throw new BadRequestException('At least one role is required');
+      }
+
+      const roles = await rolesRepo
+        .createQueryBuilder('role')
+        .where('role.schoolId = :schoolId', { schoolId })
+        .andWhere('role.id IN (:...roleIds)', { roleIds: requestedRoleIds })
+        .getMany();
+      if (roles.length !== requestedRoleIds.length) {
+        throw new NotFoundException(
+          'One or more roles not found for this school',
+        );
+      }
 
       if (dto.profileType === ProfileType.PARENT) {
         const student = await studentsRepo.findOne({
@@ -67,7 +93,8 @@ export class InviteCodesService {
 
       const entity = inviteCodesRepo.create({
         schoolId,
-        roleId: role.id,
+        roleId: roles[0].id,
+        roles,
         code,
         profileType: dto.profileType,
         linkedStudentId: dto.linkedStudentId ?? null,
@@ -93,18 +120,37 @@ export class InviteCodesService {
     });
   }
 
-  async findAll(schoolId: string) {
-    return await this.inviteCodesRepo.find({
-      where: { schoolId },
-      relations: { role: true, linkedStudent: true },
-      order: { createdAt: 'DESC' },
+  async findAll(schoolId: string, pagination: PaginationQueryDto) {
+    const qb = this.inviteCodesRepo
+      .createQueryBuilder('inviteCode')
+      .leftJoinAndSelect('inviteCode.role', 'role')
+      .leftJoinAndSelect('inviteCode.roles', 'roles')
+      .leftJoinAndSelect('inviteCode.linkedStudent', 'linkedStudent')
+      .where('inviteCode.schoolId = :schoolId', { schoolId })
+      .andWhere('inviteCode.deletedAt IS NULL');
+
+    if (pagination.search) {
+      qb.andWhere(
+        '(inviteCode.code ILIKE :search OR role.name ILIKE :search OR linkedStudent.firstName ILIKE :search OR linkedStudent.lastName ILIKE :search)',
+        { search: `%${pagination.search}%` },
+      );
+    }
+
+    if (pagination.status) {
+      qb.andWhere('inviteCode.status = :status', {
+        status: pagination.status,
+      });
+    }
+
+    return this.paginationService.paginate(qb, pagination, {
+      defaultSortBy: 'inviteCode.createdAt',
     });
   }
 
   async findOne(schoolId: string, id: string) {
     const inviteCode = await this.inviteCodesRepo.findOne({
       where: { id, schoolId },
-      relations: { role: true, linkedStudent: true },
+      relations: { role: true, roles: true, linkedStudent: true },
     });
     if (!inviteCode) throw new NotFoundException('Invite code not found');
     return inviteCode;
@@ -132,12 +178,20 @@ export class InviteCodesService {
       });
       if (!inviteCode) throw new NotFoundException('Invite code not found');
 
-      if (dto.roleId) {
-        const role = await rolesRepo.findOne({
-          where: { id: dto.roleId, schoolId },
-        });
-        if (!role) throw new NotFoundException('Role not found for this school');
-        inviteCode.roleId = role.id;
+      const requestedRoleIds = this.resolveRequestedRoleIds(dto);
+      if (requestedRoleIds.length) {
+        const roles = await rolesRepo
+          .createQueryBuilder('role')
+          .where('role.schoolId = :schoolId', { schoolId })
+          .andWhere('role.id IN (:...roleIds)', { roleIds: requestedRoleIds })
+          .getMany();
+        if (roles.length !== requestedRoleIds.length) {
+          throw new NotFoundException(
+            'One or more roles not found for this school',
+          );
+        }
+        inviteCode.roleId = roles[0].id;
+        inviteCode.roles = roles;
       }
 
       const nextProfileType = dto.profileType ?? inviteCode.profileType;
@@ -156,7 +210,9 @@ export class InviteCodesService {
           where: { id: nextLinkedStudentId, schoolId },
         });
         if (!student) {
-          throw new NotFoundException('Linked student not found for this school');
+          throw new NotFoundException(
+            'Linked student not found for this school',
+          );
         }
       }
 
@@ -193,16 +249,15 @@ export class InviteCodesService {
   }
 
   async remove(schoolId: string, id: string) {
-    const result = await this.inviteCodesRepo.delete({ id, schoolId });
+    const result = await this.inviteCodesRepo.softDelete({ id, schoolId });
     if (!result.affected) throw new NotFoundException('Invite code not found');
     return { deleted: true };
   }
 
   private async generateUniqueCode(inviteCodesRepo: Repository<InviteCode>) {
-    // Simple collision-resistant code: INV-<6 chars>
-    // (We still rely on DB unique constraint as final authority.)
+    // DB unique constraint remains the final authority; crypto prevents guessable codes.
     for (let attempt = 0; attempt < 10; attempt++) {
-      const candidate = `INV-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      const candidate = `INV-${randomBytes(4).toString('hex').toUpperCase()}`;
       const existing = await inviteCodesRepo.findOne({
         where: { code: candidate },
       });

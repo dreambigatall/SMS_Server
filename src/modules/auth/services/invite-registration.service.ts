@@ -14,6 +14,7 @@ import { StaffProfile } from '../../users/entities/staff-profile.entity';
 import { ParentProfile } from '../../users/entities/parent-profile.entity';
 import { ProfileType } from '../../../common/enums/profile-type.enum';
 import { Student } from '../../students/entities/student.entity';
+import { Role } from '../../roles/entities/role.entity';
 
 @Injectable()
 export class InviteRegistrationService {
@@ -26,6 +27,7 @@ export class InviteRegistrationService {
       const staffProfilesRepo = manager.getRepository(StaffProfile);
       const parentProfilesRepo = manager.getRepository(ParentProfile);
       const studentsRepo = manager.getRepository(Student);
+      const rolesRepo = manager.getRepository(Role);
 
       const invite = await inviteCodesRepo.findOne({
         where: { code: dto.inviteCode },
@@ -51,10 +53,37 @@ export class InviteRegistrationService {
       }
 
       const passwordHash = await bcrypt.hash(dto.password, 10);
+      let roles = await rolesRepo
+        .createQueryBuilder('role')
+        .innerJoin('invite_code_roles', 'icr', 'icr."roleId" = role.id')
+        .where('icr."inviteCodeId" = :inviteCodeId', {
+          inviteCodeId: invite.id,
+        })
+        .andWhere('role.schoolId = :schoolId', { schoolId: invite.schoolId })
+        .getMany();
+      if (!roles.length) {
+        const fallbackRole = await rolesRepo.findOne({
+          where: { id: invite.roleId, schoolId: invite.schoolId },
+        });
+        if (!fallbackRole) {
+          throw new NotFoundException('Invite role not found for this school');
+        }
+        roles = [fallbackRole];
+      }
+
+      if (invite.profileType === ProfileType.PARENT) {
+        const parentRole = await rolesRepo.findOne({
+          where: { schoolId: invite.schoolId, name: 'Parent' },
+        });
+        if (parentRole && !roles.some((role) => role.id === parentRole.id)) {
+          roles.push(parentRole);
+        }
+      }
 
       const user = usersRepo.create({
         schoolId: invite.schoolId,
-        roleId: invite.roleId,
+        roleId: roles[0].id,
+        roles,
         email: dto.email,
         passwordHash,
         firstName: dto.firstName,
@@ -108,6 +137,7 @@ export class InviteRegistrationService {
           status: savedUser.status,
           schoolId: savedUser.schoolId,
           roleId: savedUser.roleId,
+          roleIds: roles.map((role) => role.id),
           email: savedUser.email,
           firstName: savedUser.firstName,
           lastName: savedUser.lastName,

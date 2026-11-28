@@ -4,6 +4,7 @@ export type CurrentUser = {
   userId: string;
   schoolId: string;
   permissions: string[];
+  tokenVersion?: number;
 };
 
 export const CurrentUser = createParamDecorator(

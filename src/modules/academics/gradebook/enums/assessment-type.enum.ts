@@ -1,0 +1,7 @@
+export enum AssessmentType {
+  QUIZ = 'QUIZ',
+  ASSIGNMENT = 'ASSIGNMENT',
+  HOMEWORK = 'HOMEWORK',
+  CLASSWORK = 'CLASSWORK',
+  PROJECT = 'PROJECT',
+}

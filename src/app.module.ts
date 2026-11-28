@@ -11,6 +11,11 @@ import { RolesModule } from './modules/roles/roles.module';
 import { InviteCodesModule } from './modules/invite-codes/invite-codes.module';
 import { StudentsModule } from './modules/students/students.module';
 import { UsersModule } from './modules/users/users.module';
+import { AcademicsModule } from './modules/academics/academics.module';
+import { ParentPortalModule } from './modules/parent-portal/parent-portal.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+import { SessionsModule } from './modules/sessions/sessions.module';
+import { StudentPortalModule } from './modules/student-portal/student-portal.module';
 
 @Module({
   imports: [
@@ -29,6 +34,11 @@ import { UsersModule } from './modules/users/users.module';
     InviteCodesModule,
     UsersModule,
     StudentsModule,
+    AcademicsModule,
+    ParentPortalModule,
+    StudentPortalModule,
+    NotificationsModule,
+    SessionsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

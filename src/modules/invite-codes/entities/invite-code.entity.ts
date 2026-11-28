@@ -1,6 +1,13 @@
 import { BaseEntity } from '../../../common/entities/base.entity';
 import { ProfileType } from '../../../common/enums/profile-type.enum';
-import { Column, Entity, Index, ManyToOne } from 'typeorm';
+import {
+  Column,
+  Entity,
+  Index,
+  JoinTable,
+  ManyToMany,
+  ManyToOne,
+} from 'typeorm';
 import { School } from '../../schools/entities/school.entity';
 import { Role } from '../../roles/entities/role.entity';
 import { Student } from '../../students/entities/student.entity';
@@ -21,6 +28,14 @@ export class InviteCode extends BaseEntity {
 
   @ManyToOne(() => Role, { onDelete: 'RESTRICT' })
   role!: Role;
+
+  @ManyToMany(() => Role, { cascade: false })
+  @JoinTable({
+    name: 'invite_code_roles',
+    joinColumn: { name: 'inviteCodeId', referencedColumnName: 'id' },
+    inverseJoinColumn: { name: 'roleId', referencedColumnName: 'id' },
+  })
+  roles?: Role[];
 
   @Column({ type: 'varchar', length: 20 })
   code!: string; // e.g. "TCH-999"

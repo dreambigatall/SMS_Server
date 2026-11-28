@@ -1,6 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { RecordStatus } from '../../../common/enums/record-status.enum';
+import { SchoolLookupService } from './school-lookup.service';
 import { SchoolApprovalService } from './school-approval.service';
 
 describe('SchoolApprovalService', () => {
@@ -19,7 +20,7 @@ describe('SchoolApprovalService', () => {
     };
     service = new SchoolApprovalService(
       dataSource as unknown as DataSource,
-      schoolLookupService,
+      schoolLookupService as unknown as SchoolLookupService,
     );
   });
 

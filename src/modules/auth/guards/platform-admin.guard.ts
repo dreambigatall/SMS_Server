@@ -5,6 +5,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHash, timingSafeEqual } from 'crypto';
 
 @Injectable()
 export class PlatformAdminGuard implements CanActivate {
@@ -30,9 +31,16 @@ export class PlatformAdminGuard implements CanActivate {
     }
 
     const expected = this.config.getOrThrow<string>('PLATFORM_ADMIN_KEY');
-    if (!key || key !== expected) {
+    if (!key || !PlatformAdminGuard.safeEquals(key, expected)) {
       throw new ForbiddenException('Platform admin key required');
     }
     return true;
+  }
+
+  /** Constant-time comparison; hashing first equalises the buffer lengths. */
+  private static safeEquals(provided: string, expected: string): boolean {
+    const a = createHash('sha256').update(provided).digest();
+    const b = createHash('sha256').update(expected).digest();
+    return timingSafeEqual(a, b);
   }
 }

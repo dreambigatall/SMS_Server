@@ -15,6 +15,26 @@ export const envValidationSchema = Joi.object({
   JWT_SECRET: Joi.string().min(16).required(),
   PLATFORM_ADMIN_KEY: Joi.string().min(16).required(),
 
+  // Short-lived access tokens; clients renew them with a refresh token.
+  JWT_ACCESS_TOKEN_TTL_SECONDS: Joi.number()
+    .integer()
+    .min(60)
+    .max(24 * 60 * 60)
+    .default(15 * 60),
+  REFRESH_TOKEN_TTL_DAYS: Joi.number().integer().min(1).max(90).default(30),
+
+  // Comma-separated list of allowed browser origins, e.g.
+  // "https://app.school.com,https://admin.school.com". Required in production.
+  CORS_ORIGINS: Joi.string().when('NODE_ENV', {
+    is: 'production',
+    then: Joi.required(),
+    otherwise: Joi.optional().allow(''),
+  }),
+
+  // Number of reverse proxies in front of the API (0 = connect directly).
+  // Express uses it to derive the real client IP from X-Forwarded-For.
+  TRUST_PROXY_HOPS: Joi.number().integer().min(0).max(10).default(0),
+
   TYPEORM_SYNCHRONIZE: Joi.boolean()
     .truthy('true')
     .falsy('false')

@@ -7,6 +7,7 @@ import { School } from '../entities/school.entity';
 import { Role } from '../../roles/entities/role.entity';
 import { Permission } from '../../roles/entities/permission.entity';
 import { User } from '../../users/entities/user.entity';
+import { DEFAULT_ROLE_TEMPLATES } from '../../roles/default-role-templates';
 
 @Injectable()
 export class SchoolOnboardingService {
@@ -37,6 +38,21 @@ export class SchoolOnboardingService {
         });
         const savedRole = await rolesRepo.save(superAdminRole);
 
+        for (const template of DEFAULT_ROLE_TEMPLATES) {
+          const permissions = allPermissions.filter((permission) =>
+            template.permissionKeys.includes(permission.key),
+          );
+          await rolesRepo.save(
+            rolesRepo.create({
+              schoolId: savedSchool.id,
+              name: template.name,
+              description: template.description,
+              isSystemRole: true,
+              permissions,
+            }),
+          );
+        }
+
         const passwordHash = await bcrypt.hash(
           createSchoolDto.ownerPassword,
           10,
@@ -48,6 +64,7 @@ export class SchoolOnboardingService {
           passwordHash,
           firstName: createSchoolDto.ownerFirstName,
           lastName: createSchoolDto.ownerLastName,
+          roles: [savedRole],
         });
         const savedUser = await usersRepo.save(ownerUser);
 
@@ -81,7 +98,9 @@ export class SchoolOnboardingService {
         'code' in err &&
         (err as { code?: unknown }).code === '23505'
       ) {
-        throw new ConflictException('School code or owner email already exists');
+        throw new ConflictException(
+          'School code or owner email already exists',
+        );
       }
       throw err;
     }

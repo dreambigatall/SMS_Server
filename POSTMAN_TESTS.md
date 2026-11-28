@@ -48,7 +48,7 @@ Only **`POST /schools`** is public. Every other **`/schools/*`** route requires 
 | `GET` | `/students` | JWT + `view_students` |
 | `GET` | `/students/:id` | JWT + `view_students` |
 | `PATCH` | `/students/:id` | JWT + `edit_students` |
-| `DELETE` | `/students/:id` | JWT + `edit_students` |
+| `DELETE` | `/students/:id` | JWT + `delete_students` |
 | `POST` | `/invite-codes/generate` | JWT + `generate_invite_codes` |
 | `GET` | `/invite-codes` | JWT + `generate_invite_codes` |
 | `GET` | `/invite-codes/:id` | JWT + `generate_invite_codes` |
@@ -324,7 +324,7 @@ Permission map:
 - `GET /students/:id` -> `view_students`
 - `POST /students` -> `create_student`
 - `PATCH /students/:id` -> `edit_students`
-- `DELETE /students/:id` -> `edit_students`
+- `DELETE /students/:id` -> `delete_students`
 
 ### POST `/students`
 
@@ -388,14 +388,17 @@ Expected:
 
 ### DELETE `/students/:id`
 
+Requires `delete_students` (separate from `edit_students`).
+
 Request:
 - `DELETE {{baseUrl}}/students/{{studentId}}`
 
 Expected:
-- `200 OK`
+- `200 OK` — soft delete when the student has no academic history
 ```json
 { "deleted": true }
 ```
+- `400` — `DEPENDENCY_EXISTS` when enrollments, attendance, gradebook, exam scores, or published report cards exist
 
 ## 6) Invite codes
 

@@ -4,6 +4,7 @@ import {
   MaxLength,
   IsDateString,
   IsOptional,
+  IsUUID,
 } from 'class-validator';
 
 export class CreateStudentDto {
@@ -34,4 +35,16 @@ export class CreateStudentDto {
   @IsDateString()
   @IsOptional()
   enrollmentDate?: string;
+
+  @IsUUID('4')
+  @IsOptional()
+  entryAcademicYearId?: string;
+
+  @IsUUID('4')
+  @IsOptional()
+  entryClassLevelId?: string;
+
+  @IsUUID('4')
+  @IsOptional()
+  entryStreamId?: string;
 }

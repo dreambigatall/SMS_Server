@@ -5,7 +5,9 @@ import {
   Body,
   Patch,
   Param,
+  ParseUUIDPipe,
   Delete,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { InviteCodesService } from './invite-codes.service';
@@ -18,6 +20,7 @@ import {
   CurrentUser as CurrentUserDecorator,
   CurrentUser,
 } from '../auth/decorators/current-user.decorator';
+import { PaginationQueryDto } from '../../common/dtos/pagination.dto';
 
 @Controller('invite-codes')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -36,13 +39,19 @@ export class InviteCodesController {
 
   @Get()
   @RequirePermissions('generate_invite_codes')
-  findAll(@CurrentUserDecorator() user: CurrentUser) {
-    return this.inviteCodesService.findAll(user.schoolId);
+  findAll(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Query() query: PaginationQueryDto,
+  ) {
+    return this.inviteCodesService.findAll(user.schoolId, query);
   }
 
   @Get(':id')
   @RequirePermissions('generate_invite_codes')
-  findOne(@CurrentUserDecorator() user: CurrentUser, @Param('id') id: string) {
+  findOne(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
     return this.inviteCodesService.findOne(user.schoolId, id);
   }
 
@@ -50,7 +59,7 @@ export class InviteCodesController {
   @RequirePermissions('generate_invite_codes')
   update(
     @CurrentUserDecorator() user: CurrentUser,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() updateInviteCodeDto: UpdateInviteCodeDto,
   ) {
     return this.inviteCodesService.update(
@@ -62,7 +71,10 @@ export class InviteCodesController {
 
   @Delete(':id')
   @RequirePermissions('generate_invite_codes')
-  remove(@CurrentUserDecorator() user: CurrentUser, @Param('id') id: string) {
+  remove(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
     return this.inviteCodesService.remove(user.schoolId, id);
   }
 }

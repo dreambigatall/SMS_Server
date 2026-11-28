@@ -6,6 +6,8 @@ import {
   Min,
   IsOptional,
   IsDateString,
+  IsArray,
+  ArrayNotEmpty,
 } from 'class-validator';
 import { ProfileType } from '../../../common/enums/profile-type.enum';
 
@@ -13,8 +15,14 @@ import { ProfileType } from '../../../common/enums/profile-type.enum';
 // We'll keep a backwards-compatible alias while we flesh out the feature endpoints in Phase 5.
 export class CreateInviteCodeDto {
   @IsUUID()
-  @IsNotEmpty()
-  roleId: string; // The dynamic role this code will grant
+  @IsOptional()
+  roleId?: string; // Backward-compatible primary role.
+
+  @IsArray()
+  @ArrayNotEmpty()
+  @IsUUID('4', { each: true })
+  @IsOptional()
+  roleIds?: string[]; // Preferred: one or more existing roles this invite grants.
 
   @IsEnum(ProfileType)
   @IsNotEmpty()

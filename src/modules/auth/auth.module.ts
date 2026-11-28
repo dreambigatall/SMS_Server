@@ -15,16 +15,24 @@ import { School } from '../schools/entities/school.entity';
 import { JwtStrategy } from './jwt.strategy';
 import { InviteRegistrationService } from './services/invite-registration.service';
 import { LoginSessionService } from './services/login-session.service';
+import { AcademicsModule } from '../academics/academics.module';
+import { SessionsModule } from '../sessions/sessions.module';
+import { StudentProfile } from '../users/entities/student-profile.entity';
 
 @Module({
   imports: [
     ConfigModule,
     PassportModule,
+    AcademicsModule,
+    SessionsModule,
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         secret: config.getOrThrow<string>('JWT_SECRET'),
-        signOptions: { expiresIn: '12h' },
+        signOptions: {
+          expiresIn:
+            config.get<number>('JWT_ACCESS_TOKEN_TTL_SECONDS') ?? 15 * 60,
+        },
       }),
     }),
     TypeOrmModule.forFeature([
@@ -32,6 +40,7 @@ import { LoginSessionService } from './services/login-session.service';
       User,
       StaffProfile,
       ParentProfile,
+      StudentProfile,
       Student,
       Role,
       School,

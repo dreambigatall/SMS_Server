@@ -13,7 +13,10 @@ import { User } from '../../users/entities/user.entity';
 import { Permission } from './permission.entity';
 
 @Entity({ name: 'roles' })
-@Index(['schoolId', 'name'], { unique: true })
+@Index('IDX_roles_school_name_active', ['schoolId', 'name'], {
+  unique: true,
+  where: '"deletedAt" IS NULL',
+})
 export class Role extends BaseEntity {
   @Column({ type: 'uuid' })
   schoolId!: string;
@@ -32,6 +35,9 @@ export class Role extends BaseEntity {
 
   @OneToMany(() => User, (user) => user.role)
   users?: User[];
+
+  @ManyToMany(() => User, (user) => user.roles)
+  assignedUsers?: User[];
 
   @ManyToMany(() => Permission, (permission) => permission.roles, {
     cascade: false,
