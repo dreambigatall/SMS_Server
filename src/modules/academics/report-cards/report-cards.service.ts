@@ -680,7 +680,7 @@ export class ReportCardsService {
     id: string;
     firstName?: string;
     lastName?: string;
-    email?: string;
+    email?: string | null;
   }) {
     if (!user) return null;
     return {

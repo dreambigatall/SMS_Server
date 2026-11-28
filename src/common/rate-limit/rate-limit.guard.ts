@@ -70,18 +70,16 @@ export class RateLimitGuard implements CanActivate {
     return true;
   }
 
+  /**
+   * Uses Express's request.ip, which only honours X-Forwarded-For for the
+   * number of proxies configured via TRUST_PROXY_HOPS. Reading the header
+   * directly would let any client pick a fresh "IP" per request.
+   *
+   * Note: buckets live in process memory, so limits are per instance and
+   * reset on restart. Move to a shared store (e.g. Redis) before scaling out.
+   */
   private getClientIp(request: Request): string {
-    const forwardedFor = request.headers['x-forwarded-for'];
-    const firstForwardedIp = Array.isArray(forwardedFor)
-      ? forwardedFor[0]
-      : forwardedFor?.split(',')[0];
-
-    return (
-      firstForwardedIp?.trim() ||
-      request.ip ||
-      request.socket.remoteAddress ||
-      'unknown'
-    );
+    return request.ip || request.socket?.remoteAddress || 'unknown';
   }
 
   private cleanupExpiredBuckets(now: number) {

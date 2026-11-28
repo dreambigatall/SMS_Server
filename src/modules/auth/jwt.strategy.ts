@@ -9,7 +9,6 @@ import { User } from '../users/entities/user.entity';
 import { RecordStatus } from '../../common/enums/record-status.enum';
 import { AppUnauthorizedException } from '../../common/errors/app-exceptions';
 import { AppErrorCodes } from '../../common/errors/app-error-codes';
-import { Request } from 'express';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -20,12 +19,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      passReqToCallback: true,
       secretOrKey: config.getOrThrow<string>('JWT_SECRET'),
     });
   }
 
-  async validate(request: Request, payload: JwtPayload) {
+  async validate(payload: JwtPayload) {
     const user = await this.usersRepo.findOne({
       where: {
         id: payload.sub,
@@ -42,11 +40,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       );
     }
 
-    const isSessionRefreshRequest = request.path.endsWith('/auth/refresh');
-    if (
-      !isSessionRefreshRequest &&
-      (user.tokenVersion ?? 1) !== (payload.tokenVersion ?? 0)
-    ) {
+    // Always enforced. Clients recover from SESSION_INVALIDATED by calling
+    // POST /auth/refresh with their refresh token (no access token needed).
+    if ((user.tokenVersion ?? 1) !== (payload.tokenVersion ?? 0)) {
       throw new AppUnauthorizedException(
         'Session has been invalidated. Please sign in again.',
         AppErrorCodes.SESSION_INVALIDATED,

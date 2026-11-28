@@ -12,6 +12,7 @@ import { School } from '../../schools/entities/school.entity';
 import { Role } from '../../roles/entities/role.entity';
 import { StaffProfile } from './staff-profile.entity';
 import { ParentProfile } from './parent-profile.entity';
+import { StudentProfile } from './student-profile.entity';
 
 @Entity({ name: 'users' })
 @Index(['email'], { unique: true })
@@ -36,8 +37,10 @@ export class User extends BaseEntity {
   })
   roles?: Role[];
 
-  @Column({ type: 'varchar', length: 255 })
-  email!: string;
+  // Nullable: student accounts may sign in with school code + admission
+  // number instead of an email. Postgres unique allows many NULLs.
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  email!: string | null;
 
   @Column({ type: 'varchar', length: 255 })
   passwordHash!: string;
@@ -54,9 +57,16 @@ export class User extends BaseEntity {
   @Column({ type: 'int', default: 1 })
   tokenVersion!: number;
 
+  // Set for admin-issued temporary passwords; cleared on password change.
+  @Column({ type: 'boolean', default: false })
+  mustChangePassword!: boolean;
+
   @OneToOne(() => StaffProfile, (p) => p.user, { nullable: true })
   staffProfile?: StaffProfile | null;
 
   @OneToOne(() => ParentProfile, (p) => p.user, { nullable: true })
   parentProfile?: ParentProfile | null;
+
+  @OneToOne(() => StudentProfile, (p) => p.user, { nullable: true })
+  studentProfile?: StudentProfile | null;
 }

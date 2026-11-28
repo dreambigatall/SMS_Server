@@ -28,6 +28,7 @@ import {
 import { SaveExamScoresDto } from './dto/save-exam-scores.dto';
 import { UpdateExamPeriodStatusDto } from './dto/update-exam-period-status.dto';
 import { ExamPeriodStatus } from './enums/exam-period-status.enum';
+import { PermissionKeys } from '../../roles/permission-keys';
 import { ExamScoreAuditAction } from './enums/exam-score-audit-action.enum';
 
 @Injectable()
@@ -134,7 +135,7 @@ export class ExamsService {
 
     if (period && !includedSectionIds?.length) return [];
 
-    const canManage = user.permissions?.includes('manage_exams');
+    const canManage = user.permissions?.includes(PermissionKeys.MANAGE_EXAMS);
     const assignments = await this.assignmentsRepo.find({
       where: {
         ...(canManage
@@ -223,7 +224,7 @@ export class ExamsService {
       await this.assertSectionIncluded(period, query.sectionId);
     }
 
-    const canManage = user.permissions?.includes('manage_exams');
+    const canManage = user.permissions?.includes(PermissionKeys.MANAGE_EXAMS);
     const assignments = await this.assignmentsRepo.find({
       where: sectionIds.map((sectionId) => ({
         section: { id: sectionId, schoolId: user.schoolId },
@@ -403,14 +404,14 @@ export class ExamsService {
   }
 
   private assertCanManageExams(user: CurrentUser) {
-    if (!user.permissions?.includes('manage_exams')) {
+    if (!user.permissions?.includes(PermissionKeys.MANAGE_EXAMS)) {
       throw new ForbiddenException('Missing permission: manage_exams');
     }
   }
 
   private async assertCanAccessExams(user: CurrentUser) {
     if (
-      user.permissions?.includes('manage_exams') ||
+      user.permissions?.includes(PermissionKeys.MANAGE_EXAMS) ||
       user.permissions?.includes('enter_exam_scores') ||
       user.permissions?.includes('view_exam_scores')
     ) {
@@ -439,7 +440,7 @@ export class ExamsService {
       academicTermId?: string | null;
     },
   ) {
-    if (user.permissions?.includes('manage_exams')) return;
+    if (user.permissions?.includes(PermissionKeys.MANAGE_EXAMS)) return;
     const isAssigned = await this.isAssignedTeacher(user, input);
     if (isAssigned) return;
     if (
@@ -465,7 +466,7 @@ export class ExamsService {
       academicTermId?: string | null;
     },
   ) {
-    if (user.permissions?.includes('manage_exams')) return;
+    if (user.permissions?.includes(PermissionKeys.MANAGE_EXAMS)) return;
     const isAssigned = await this.isAssignedTeacher(user, input);
     if (isAssigned) return;
     if (!user.permissions?.includes('enter_exam_scores')) {

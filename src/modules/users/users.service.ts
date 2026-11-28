@@ -27,6 +27,8 @@ export class UsersService {
       .leftJoinAndSelect('user.roles', 'roles')
       .leftJoinAndSelect('user.staffProfile', 'staffProfile')
       .leftJoinAndSelect('user.parentProfile', 'parentProfile')
+      .leftJoinAndSelect('user.studentProfile', 'studentProfile')
+      .leftJoinAndSelect('studentProfile.student', 'studentProfileStudent')
       .where('user.schoolId = :schoolId', { schoolId })
       .andWhere('user.deletedAt IS NULL');
 
@@ -56,6 +58,8 @@ export class UsersService {
       .leftJoinAndSelect('user.roles', 'roles')
       .leftJoinAndSelect('user.staffProfile', 'staffProfile')
       .leftJoinAndSelect('user.parentProfile', 'parentProfile')
+      .leftJoinAndSelect('user.studentProfile', 'studentProfile')
+      .leftJoinAndSelect('studentProfile.student', 'studentProfileStudent')
       .where('user.schoolId = :schoolId', { schoolId })
       .andWhere('user.status = :status', { status: RecordStatus.PENDING })
       .andWhere('user.deletedAt IS NULL');
@@ -76,6 +80,7 @@ export class UsersService {
         roles: true,
         staffProfile: true,
         parentProfile: { students: true },
+        studentProfile: { student: true },
       },
     });
     if (!user) throw new NotFoundException('User not found');
@@ -163,7 +168,10 @@ export class UsersService {
         ? 'STAFF'
         : user.parentProfile
           ? 'PARENT'
-          : null,
+          : user.studentProfile
+            ? 'STUDENT'
+            : null,
+      mustChangePassword: user.mustChangePassword ?? false,
       staffProfile: user.staffProfile ?? null,
       parentProfile: user.parentProfile
         ? {
@@ -177,6 +185,14 @@ export class UsersService {
               lastName: student.lastName,
               admissionNumber: student.admissionNumber,
             })),
+          }
+        : null,
+      studentProfile: user.studentProfile
+        ? {
+            id: user.studentProfile.id,
+            studentId: user.studentProfile.studentId,
+            admissionNumber:
+              user.studentProfile.student?.admissionNumber ?? null,
           }
         : null,
     };

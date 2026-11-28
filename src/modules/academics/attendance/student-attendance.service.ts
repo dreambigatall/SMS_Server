@@ -743,7 +743,7 @@ export class StudentAttendanceService {
       id?: string;
       firstName?: string;
       lastName?: string;
-      email?: string;
+      email?: string | null;
     } | null,
   ) {
     if (!user?.id) return null;

@@ -4,6 +4,8 @@ import { PaginationService } from '../../common/services/pagination.service';
 import { RecordStatus } from '../../common/enums/record-status.enum';
 import { User } from './entities/user.entity';
 import { UsersService } from './users.service';
+import { UserManagementService } from './services/user-management.service';
+import { UserLookupService } from './services/user-lookup.service';
 
 type UserRepoMock = Partial<Record<keyof Repository<User>, jest.Mock>>;
 
@@ -41,10 +43,10 @@ describe('UsersService', () => {
     };
 
     service = new UsersService(
-      usersRepo as Repository<User>,
+      usersRepo as unknown as Repository<User>,
       paginationService as unknown as PaginationService,
-      userManagementService,
-      userLookupService,
+      userManagementService as unknown as UserManagementService,
+      userLookupService as unknown as UserLookupService,
     );
   });
 
@@ -130,7 +132,12 @@ describe('UsersService', () => {
           id: 'user-1',
           schoolId: 'school-1',
         }),
-        relations: { roles: true, staffProfile: true, parentProfile: true },
+        relations: {
+          roles: true,
+          staffProfile: true,
+          parentProfile: { students: true },
+          studentProfile: { student: true },
+        },
       }),
     );
   });

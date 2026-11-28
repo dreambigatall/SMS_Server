@@ -13,6 +13,11 @@ import { StudentAttendanceRecord } from '../academics/entities/student-attendanc
 import { AssessmentScore } from '../academics/entities/assessment-score.entity';
 import { ExamScore } from '../academics/entities/exam-score.entity';
 import { PublishedReportCard } from '../academics/entities/published-report-card.entity';
+import { Section } from '../academics/entities/section.entity';
+import { StudentProfile } from '../users/entities/student-profile.entity';
+import { SessionsModule } from '../sessions/sessions.module';
+import { StudentAccountsService } from './services/student-accounts.service';
+import { StudentAccountsController } from './student-accounts.controller';
 
 @Module({
   imports: [
@@ -27,10 +32,14 @@ import { PublishedReportCard } from '../academics/entities/published-report-card
       AssessmentScore,
       ExamScore,
       PublishedReportCard,
+      Section,
+      StudentProfile,
     ]),
+    SessionsModule,
   ],
-  controllers: [StudentsController],
-  providers: [StudentsService, AdmissionNumberService],
-  exports: [AdmissionNumberService],
+  // StudentAccountsController first so 'accounts/bulk' is matched before ':id'.
+  controllers: [StudentAccountsController, StudentsController],
+  providers: [StudentsService, AdmissionNumberService, StudentAccountsService],
+  exports: [AdmissionNumberService, StudentAccountsService],
 })
 export class StudentsModule {}

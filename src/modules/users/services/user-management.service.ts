@@ -15,6 +15,9 @@ import { UserLookupService } from './user-lookup.service';
 import { Role } from '../../roles/entities/role.entity';
 import { Student } from '../../students/entities/student.entity';
 import { assertValidStatusTransition } from '../../../common/status/status-transition';
+import { RecordStatus } from '../../../common/enums/record-status.enum';
+import { RefreshTokenService } from '../../sessions/refresh-token.service';
+import { RefreshTokenRevokeReason } from '../../sessions/entities/refresh-token.entity';
 
 @Injectable()
 export class UserManagementService {
@@ -29,6 +32,7 @@ export class UserManagementService {
     @InjectRepository(Student)
     private readonly studentsRepo: Repository<Student>,
     private readonly userLookupService: UserLookupService,
+    private readonly refreshTokenService: RefreshTokenService,
   ) {}
 
   async updateStatus(schoolId: string, id: string, dto: UpdateUserDto) {
@@ -41,6 +45,13 @@ export class UserManagementService {
     user.status = dto.status;
     user.tokenVersion = (user.tokenVersion ?? 1) + 1;
     await this.usersRepo.save(user);
+    if (user.status !== RecordStatus.ACTIVE) {
+      // A suspended/revoked user must not be able to renew their session.
+      await this.refreshTokenService.revokeAllForUser(
+        user.id,
+        RefreshTokenRevokeReason.ACCOUNT_DISABLED,
+      );
+    }
 
     return {
       userId: user.id,
@@ -212,6 +223,10 @@ export class UserManagementService {
     user.tokenVersion = (user.tokenVersion ?? 1) + 1;
     await this.usersRepo.save(user);
     await this.usersRepo.softDelete({ id: userId, schoolId });
+    await this.refreshTokenService.revokeAllForUser(
+      userId,
+      RefreshTokenRevokeReason.ACCOUNT_DELETED,
+    );
     return { deleted: true };
   }
 }

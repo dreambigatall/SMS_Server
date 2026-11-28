@@ -4,15 +4,43 @@ import {
   ExceptionFilter,
   HttpException,
   HttpStatus,
+  Logger,
 } from '@nestjs/common';
-import { Response } from 'express';
+import { Request, Response } from 'express';
+import { AppErrorCodes } from '../errors/app-error-codes';
 import { ApiErrorResponse } from './api-response.types';
 
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(ApiExceptionFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
+
+    // Unexpected errors (DB driver, bugs) can carry SQL text or internals.
+    // Log them in full, but return only a generic body to the client.
+    if (!(exception instanceof HttpException)) {
+      const request = ctx.getRequest<Request>();
+      this.logger.error(
+        `Unhandled error on ${request?.method} ${request?.originalUrl}`,
+        exception instanceof Error ? exception.stack : String(exception),
+      );
+      const body: ApiErrorResponse = {
+        success: false,
+        message: 'Internal server error',
+        error: {
+          code: AppErrorCodes.INTERNAL_ERROR,
+          statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
+          details: null,
+        },
+        data: null,
+        meta: null,
+      };
+      response.status(HttpStatus.INTERNAL_SERVER_ERROR).json(body);
+      return;
+    }
+
     const statusCode =
       exception instanceof HttpException
         ? exception.getStatus()

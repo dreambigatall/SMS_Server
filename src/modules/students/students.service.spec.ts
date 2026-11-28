@@ -12,6 +12,7 @@ describe('StudentsService', () => {
   let repo: MockRepo;
   let dependencyRepo: { count: jest.Mock };
   let paginationService: Pick<PaginationService, 'paginate'>;
+  let studentAccountsService: { removeForDeletedStudent: jest.Mock };
 
   beforeEach(() => {
     repo = {
@@ -27,6 +28,8 @@ describe('StudentsService', () => {
       paginate: jest.fn().mockResolvedValue({ data: [], meta: {} }),
     };
 
+    studentAccountsService = { removeForDeletedStudent: jest.fn() };
+
     service = new StudentsService(
       repo as unknown as Repository<Student>,
       { findOne: jest.fn().mockResolvedValue({ id: 'year-1' }) } as never,
@@ -38,6 +41,7 @@ describe('StudentsService', () => {
       dependencyRepo as never,
       dependencyRepo as never,
       paginationService as PaginationService,
+      studentAccountsService as never,
     );
   });
 
@@ -154,6 +158,10 @@ describe('StudentsService', () => {
       id: 'student-1',
       schoolId: 'school-1',
     });
+    expect(studentAccountsService.removeForDeletedStudent).toHaveBeenCalledWith(
+      'school-1',
+      'student-1',
+    );
   });
 
   it('rejects delete when academic history exists', async () => {
@@ -164,5 +172,8 @@ describe('StudentsService', () => {
       AppBadRequestException,
     );
     expect(repo.softDelete).not.toHaveBeenCalled();
+    expect(
+      studentAccountsService.removeForDeletedStudent,
+    ).not.toHaveBeenCalled();
   });
 });

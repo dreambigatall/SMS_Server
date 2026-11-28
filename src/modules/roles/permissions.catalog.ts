@@ -120,4 +120,12 @@ export const PERMISSIONS: PermissionSeed[] = [
     key: PermissionKeys.VIEW_CHILD_REPORT_CARDS,
     description: 'View published report cards for linked children',
   },
+  {
+    key: PermissionKeys.MANAGE_STUDENT_ACCOUNTS,
+    description: 'Create, reset and disable student login accounts',
+  },
+  {
+    key: PermissionKeys.VIEW_STUDENT_PORTAL,
+    description: 'Access the student portal for your own records',
+  },
 ];

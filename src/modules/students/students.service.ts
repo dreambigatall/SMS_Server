@@ -14,6 +14,7 @@ import { ClassLevel } from '../academics/entities/class-level.entity';
 import { AcademicStream } from '../academics/entities/academic-stream.entity';
 import { PaginationQueryDto } from '../../common/dtos/pagination.dto';
 import { PaginationService } from '../../common/services/pagination.service';
+import { StudentAccountsService } from './services/student-accounts.service';
 import { SectionEnrollment } from '../academics/entities/section-enrollment.entity';
 import { StudentAttendanceRecord } from '../academics/entities/student-attendance-record.entity';
 import { AssessmentScore } from '../academics/entities/assessment-score.entity';
@@ -44,6 +45,7 @@ export class StudentsService {
     @InjectRepository(PublishedReportCard)
     private readonly publishedReportCardsRepo: Repository<PublishedReportCard>,
     private readonly paginationService: PaginationService,
+    private readonly studentAccountsService: StudentAccountsService,
   ) {}
 
   async create(schoolId: string, createStudentDto: CreateStudentDto) {
@@ -176,6 +178,8 @@ export class StudentsService {
     await this.assertCanDeleteStudent(id);
     const result = await this.studentsRepo.softDelete({ id, schoolId });
     if (!result.affected) throw new NotFoundException('Student not found');
+    // A deleted student must not keep a working login.
+    await this.studentAccountsService.removeForDeletedStudent(schoolId, id);
     return { deleted: true };
   }
 

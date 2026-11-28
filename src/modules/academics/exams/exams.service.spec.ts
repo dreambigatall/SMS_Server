@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, ObjectLiteral, Repository } from 'typeorm';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { ExamPeriod } from '../entities/exam-period.entity';
 import { ExamPeriodSection } from '../entities/exam-period-section.entity';
@@ -14,7 +14,9 @@ import { AcademicYear } from '../entities/academic-year.entity';
 import { ExamPeriodStatus } from './enums/exam-period-status.enum';
 import { ExamsService } from './exams.service';
 
-type MockRepo<T> = Partial<Record<keyof Repository<T>, jest.Mock>>;
+type MockRepo<T extends ObjectLiteral> = Partial<
+  Record<keyof Repository<T>, jest.Mock>
+>;
 
 describe('ExamsService', () => {
   let service: ExamsService;
@@ -77,16 +79,16 @@ describe('ExamsService', () => {
     };
 
     service = new ExamsService(
-      examPeriodsRepo as Repository<ExamPeriod>,
-      examPeriodSectionsRepo as Repository<ExamPeriodSection>,
-      examScoresRepo as Repository<ExamScore>,
-      examScoreAuditRepo as Repository<ExamScoreAuditLog>,
-      assignmentsRepo as Repository<TeacherAssignment>,
-      enrollmentsRepo as Repository<SectionEnrollment>,
-      sectionsRepo as Repository<Section>,
-      subjectsRepo as Repository<Subject>,
-      yearsRepo as Repository<AcademicYear>,
-      termsRepo as Repository<AcademicTerm>,
+      examPeriodsRepo as unknown as Repository<ExamPeriod>,
+      examPeriodSectionsRepo as unknown as Repository<ExamPeriodSection>,
+      examScoresRepo as unknown as Repository<ExamScore>,
+      examScoreAuditRepo as unknown as Repository<ExamScoreAuditLog>,
+      assignmentsRepo as unknown as Repository<TeacherAssignment>,
+      enrollmentsRepo as unknown as Repository<SectionEnrollment>,
+      sectionsRepo as unknown as Repository<Section>,
+      subjectsRepo as unknown as Repository<Subject>,
+      yearsRepo as unknown as Repository<AcademicYear>,
+      termsRepo as unknown as Repository<AcademicTerm>,
       dataSource as DataSource,
     );
   });

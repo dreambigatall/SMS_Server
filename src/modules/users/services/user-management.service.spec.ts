@@ -6,6 +6,9 @@ import { StaffProfile } from '../entities/staff-profile.entity';
 import { User } from '../entities/user.entity';
 import { RecordStatus } from '../../../common/enums/record-status.enum';
 import { UserManagementService } from './user-management.service';
+import { Student } from '../../students/entities/student.entity';
+import { UserLookupService } from './user-lookup.service';
+import { RefreshTokenService } from '../../sessions/refresh-token.service';
 
 type UserRepoMock = Partial<Record<keyof Repository<User>, jest.Mock>>;
 type StaffRepoMock = Partial<Record<keyof Repository<StaffProfile>, jest.Mock>>;
@@ -23,6 +26,7 @@ describe('UserManagementService', () => {
   let userLookupService: {
     findScopedUserOrThrow: jest.Mock;
   };
+  let refreshTokenService: { revokeAllForUser: jest.Mock };
 
   beforeEach(() => {
     usersRepo = {
@@ -43,13 +47,16 @@ describe('UserManagementService', () => {
     userLookupService = {
       findScopedUserOrThrow: jest.fn(),
     };
+    refreshTokenService = { revokeAllForUser: jest.fn() };
 
     service = new UserManagementService(
-      usersRepo as Repository<User>,
-      staffProfilesRepo as Repository<StaffProfile>,
-      parentProfilesRepo as Repository<ParentProfile>,
-      rolesRepo as Repository<Role>,
-      userLookupService,
+      usersRepo as unknown as Repository<User>,
+      staffProfilesRepo as unknown as Repository<StaffProfile>,
+      parentProfilesRepo as unknown as Repository<ParentProfile>,
+      rolesRepo as unknown as Repository<Role>,
+      {} as Repository<Student>,
+      userLookupService as unknown as UserLookupService,
+      refreshTokenService as unknown as RefreshTokenService,
     );
   });
 
@@ -71,6 +78,24 @@ describe('UserManagementService', () => {
       status: RecordStatus.ACTIVE,
       tokenVersion: 2,
     });
+    expect(refreshTokenService.revokeAllForUser).not.toHaveBeenCalled();
+  });
+
+  it('revokes refresh tokens when a user is suspended', async () => {
+    userLookupService.findScopedUserOrThrow.mockResolvedValue({
+      id: 'user-1',
+      status: RecordStatus.ACTIVE,
+      tokenVersion: 1,
+    });
+    usersRepo.save!.mockImplementation(async (value) => value);
+
+    await service.updateStatus('school-1', 'user-1', {
+      status: RecordStatus.SUSPENDED,
+    });
+    expect(refreshTokenService.revokeAllForUser).toHaveBeenCalledWith(
+      'user-1',
+      'ACCOUNT_DISABLED',
+    );
   });
 
   it('rejects missing users during staff profile updates', async () => {
@@ -137,5 +162,9 @@ describe('UserManagementService', () => {
       id: 'user-1',
       schoolId: 'school-1',
     });
+    expect(refreshTokenService.revokeAllForUser).toHaveBeenCalledWith(
+      'user-1',
+      'ACCOUNT_DELETED',
+    );
   });
 });

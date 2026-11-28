@@ -14,6 +14,8 @@ import { UsersModule } from './modules/users/users.module';
 import { AcademicsModule } from './modules/academics/academics.module';
 import { ParentPortalModule } from './modules/parent-portal/parent-portal.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { SessionsModule } from './modules/sessions/sessions.module';
+import { StudentPortalModule } from './modules/student-portal/student-portal.module';
 
 @Module({
   imports: [
@@ -34,7 +36,9 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     StudentsModule,
     AcademicsModule,
     ParentPortalModule,
+    StudentPortalModule,
     NotificationsModule,
+    SessionsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

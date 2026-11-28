@@ -30,7 +30,7 @@ describe('InviteCodesService', () => {
     };
 
     service = new InviteCodesService(
-      inviteCodesRepo as Repository<InviteCode>,
+      inviteCodesRepo as unknown as Repository<InviteCode>,
       dataSource as unknown as DataSource,
       paginationService as PaginationService,
     );
