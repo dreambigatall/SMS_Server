@@ -33,6 +33,9 @@ export const PermissionKeys = {
   VIEW_CHILD_REPORT_CARDS: 'view_child_report_cards',
   MANAGE_STUDENT_ACCOUNTS: 'manage_student_accounts',
   VIEW_STUDENT_PORTAL: 'view_student_portal',
+  MANAGE_ONLINE_EXAMS: 'manage_online_exams',
+  AUTHOR_ONLINE_EXAMS: 'author_online_exams',
+  TAKE_ONLINE_EXAMS: 'take_online_exams',
 } as const;
 
 export type PermissionKey =

@@ -37,6 +37,7 @@ export const DEFAULT_ROLE_TEMPLATES: DefaultRoleTemplate[] = [
       PermissionKeys.MANAGE_EXAMS,
       PermissionKeys.ENTER_EXAM_SCORES,
       PermissionKeys.VIEW_EXAM_SCORES,
+      PermissionKeys.MANAGE_ONLINE_EXAMS,
       PermissionKeys.MANAGE_RESULT_RULES,
       PermissionKeys.VIEW_RESULT_RULES,
     ],
@@ -68,6 +69,7 @@ export const DEFAULT_ROLE_TEMPLATES: DefaultRoleTemplate[] = [
       PermissionKeys.MANAGE_EXAMS,
       PermissionKeys.ENTER_EXAM_SCORES,
       PermissionKeys.VIEW_EXAM_SCORES,
+      PermissionKeys.MANAGE_ONLINE_EXAMS,
       PermissionKeys.MANAGE_RESULT_RULES,
       PermissionKeys.VIEW_RESULT_RULES,
     ],
@@ -97,6 +99,7 @@ export const DEFAULT_ROLE_TEMPLATES: DefaultRoleTemplate[] = [
       PermissionKeys.VIEW_GRADEBOOK,
       PermissionKeys.ENTER_EXAM_SCORES,
       PermissionKeys.VIEW_EXAM_SCORES,
+      PermissionKeys.AUTHOR_ONLINE_EXAMS,
     ],
   },
   {
@@ -155,6 +158,9 @@ export const DEFAULT_ROLE_TEMPLATES: DefaultRoleTemplate[] = [
   {
     name: 'Student',
     description: 'Student portal access for the signed-in student',
-    permissionKeys: [PermissionKeys.VIEW_STUDENT_PORTAL],
+    permissionKeys: [
+      PermissionKeys.VIEW_STUDENT_PORTAL,
+      PermissionKeys.TAKE_ONLINE_EXAMS,
+    ],
   },
 ];

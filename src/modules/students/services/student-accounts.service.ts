@@ -335,7 +335,12 @@ export class StudentAccountsService {
     // Schools created before the Student template existed and missed the
     // migration (e.g. restored backups) still get a working role.
     const permissions = await manager.getRepository(Permission).find({
-      where: { key: PermissionKeys.VIEW_STUDENT_PORTAL },
+      where: {
+        key: In([
+          PermissionKeys.VIEW_STUDENT_PORTAL,
+          PermissionKeys.TAKE_ONLINE_EXAMS,
+        ]),
+      },
     });
     return rolesRepo.save(
       rolesRepo.create({
