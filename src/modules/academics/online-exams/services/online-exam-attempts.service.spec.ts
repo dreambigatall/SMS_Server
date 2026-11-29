@@ -19,6 +19,7 @@ import {
 import { OnlineExamAttemptsService } from './online-exam-attempts.service';
 import { ConfigService } from '@nestjs/config';
 import { OnlineExamSebConfig } from '../../entities/online-exam-seb-config.entity';
+import { OnlineExamAccommodation } from '../../entities/online-exam-accommodation.entity';
 import { sebHash } from '../seb/seb-verification';
 import { SebService } from '../seb/seb.service';
 
@@ -132,6 +133,7 @@ describe('OnlineExamAttemptsService', () => {
         OnlineExamSebConfig,
         repo({ exists: jest.fn().mockResolvedValue(true) }),
       ],
+      [OnlineExamAccommodation, repo()],
     ]);
     const manager = { getRepository: (e: unknown) => repos.get(e) };
     const dataSource = {
@@ -205,6 +207,17 @@ describe('OnlineExamAttemptsService', () => {
     expect(view.questions).toHaveLength(2);
     expect(JSON.stringify(view.questions)).not.toContain('correctOptionIds');
     expect(JSON.stringify(view.questions)).not.toContain('answerKey');
+  });
+
+  it('adds a student accommodation to the time limit and the closing time', async () => {
+    const closesAt = new Date(Date.now() + 5 * 60_000);
+    repos.get(OnlineExam)!.findOne.mockResolvedValue(openExam({ closesAt }));
+    repos
+      .get(OnlineExamAccommodation)!
+      .findOne.mockResolvedValue({ extraMinutes: 10 });
+    await service.startAttempt(student, 'exam-1', {});
+    const saved = repos.get(ExamAttempt)!.save.mock.calls[0][0];
+    expect(saved.deadlineAt.getTime()).toBe(closesAt.getTime() + 10 * 60_000);
   });
 
   it('caps the deadline at the exam closing time', async () => {

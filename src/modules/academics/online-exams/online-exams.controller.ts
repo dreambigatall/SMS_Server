@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -30,8 +32,12 @@ import {
   UpdateOnlineExamDto,
   UpdateOnlineExamStatusDto,
   UpdateSebSettingsDto,
+  ExtendAttemptDto,
+  PushScoresDto,
+  SetAccommodationDto,
 } from './dto/online-exam.dto';
 import { OnlineExamsService } from './services/online-exams.service';
+import { OnlineExamIntegrationService } from './services/online-exam-integration.service';
 
 const uuid = new ParseUUIDPipe({ version: '4' });
 
@@ -43,7 +49,10 @@ const uuid = new ParseUUIDPipe({ version: '4' });
   PermissionKeys.AUTHOR_ONLINE_EXAMS,
 )
 export class OnlineExamsController {
-  constructor(private readonly exams: OnlineExamsService) {}
+  constructor(
+    private readonly exams: OnlineExamsService,
+    private readonly integration: OnlineExamIntegrationService,
+  ) {}
 
   @Get()
   list(
@@ -140,6 +149,54 @@ export class OnlineExamsController {
     @Param('id', uuid) id: string,
   ) {
     return this.exams.remove(user, id);
+  }
+
+  /** Assigned students with extra time and attempt status. */
+  @Get(':id/roster')
+  roster(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('id', uuid) id: string,
+  ) {
+    return this.integration.getRoster(user, id);
+  }
+
+  @Put(':id/accommodations')
+  setAccommodation(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('id', uuid) id: string,
+    @Body() dto: SetAccommodationDto,
+  ) {
+    return this.integration.setAccommodation(user, id, dto);
+  }
+
+  @Get(':id/score-links')
+  scoreLinks(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('id', uuid) id: string,
+  ) {
+    return this.integration.listScoreLinks(user, id);
+  }
+
+  /** Copies scores into the gradebook or a formal exam period. */
+  @Post(':id/push-scores')
+  @HttpCode(HttpStatus.OK)
+  pushScores(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('id', uuid) id: string,
+    @Body() dto: PushScoresDto,
+  ) {
+    return this.integration.pushScores(user, id, dto);
+  }
+
+  @Post(':id/attempts/:attemptId/extend')
+  @HttpCode(HttpStatus.OK)
+  extendAttempt(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('id', uuid) id: string,
+    @Param('attemptId', uuid) attemptId: string,
+    @Body() dto: ExtendAttemptDto,
+  ) {
+    return this.integration.extendAttempt(user, id, attemptId, dto);
   }
 
   @Get(':id/attempts')

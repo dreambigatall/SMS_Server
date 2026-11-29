@@ -29,6 +29,7 @@ import { OnlineExamSection } from '../../entities/online-exam-section.entity';
 import { OnlineExam } from '../../entities/online-exam.entity';
 import { SectionEnrollment } from '../../entities/section-enrollment.entity';
 import { OnlineExamSebConfig } from '../../entities/online-exam-seb-config.entity';
+import { OnlineExamAccommodation } from '../../entities/online-exam-accommodation.entity';
 import { SebRequestContext } from '../seb/seb-verification';
 import { SebService } from '../seb/seb.service';
 import { AttemptEventDto, SaveAnswerDto } from '../dto/online-exam.dto';
@@ -241,10 +242,16 @@ export class OnlineExamAttemptsService
       );
     }
 
+    // Extra time (accommodation) extends both the time limit and, for this
+    // student, the closing time, so a late start doesn't eat it.
+    const accommodation = await this.dataSource
+      .getRepository(OnlineExamAccommodation)
+      .findOne({ where: { examId, studentId: ctx.studentId } });
+    const extraMs = (accommodation?.extraMinutes ?? 0) * 60_000;
     const deadlineAt = new Date(
       Math.min(
-        now.getTime() + exam.durationMinutes * 60_000,
-        exam.closesAt.getTime(),
+        now.getTime() + exam.durationMinutes * 60_000 + extraMs,
+        exam.closesAt.getTime() + extraMs,
       ),
     );
 
@@ -312,6 +319,31 @@ export class OnlineExamAttemptsService
         )) ?? attempt;
     }
     return this.buildAttemptView(attempt, attempt.exam);
+  }
+
+  /** Lightweight poll: deadline (may be extended by a teacher) and status. */
+  async getAttemptStatus(
+    user: CurrentUser,
+    attemptId: string,
+    meta: RequestMeta = {},
+  ) {
+    let attempt = await this.getOwnAttemptOrThrow(user, attemptId);
+    if (attempt.attemptStatus === ExamAttemptStatus.IN_PROGRESS) {
+      await this.assertSebForAttempt(attempt, meta);
+      if (this.isPastGrace(attempt, new Date())) {
+        attempt =
+          (await this.finalizeAttempt(
+            attempt.id,
+            ExamAttemptStatus.AUTO_SUBMITTED,
+          )) ?? attempt;
+      }
+    }
+    return {
+      attemptId: attempt.id,
+      status: attempt.attemptStatus,
+      deadlineAt: attempt.deadlineAt,
+      serverTime: new Date(),
+    };
   }
 
   async saveAnswer(

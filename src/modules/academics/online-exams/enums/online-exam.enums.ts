@@ -40,6 +40,7 @@ export enum ExamAttemptEventType {
   LATE_ANSWER_REJECTED = 'LATE_ANSWER_REJECTED',
   MANUALLY_GRADED = 'MANUALLY_GRADED',
   SEB_CHECK_FAILED = 'SEB_CHECK_FAILED',
+  TIME_EXTENDED = 'TIME_EXTENDED',
   // Reported by the exam client:
   FOCUS_LOST = 'FOCUS_LOST',
   FOCUS_RETURNED = 'FOCUS_RETURNED',
@@ -55,6 +56,20 @@ export const CLIENT_REPORTABLE_EVENTS = [
   ExamAttemptEventType.COPY_PASTE_BLOCKED,
   ExamAttemptEventType.RECONNECTED,
 ] as const;
+
+/** Where online exam scores are copied to. */
+export enum ScoreTargetType {
+  /** A gradebook assessment (quiz) per section, created on first push. */
+  ASSESSMENT = 'ASSESSMENT',
+  /** An existing formal exam period; scores are scaled to its max score. */
+  EXAM_PERIOD = 'EXAM_PERIOD',
+}
+
+/** Which attempt counts when a student sat the exam more than once. */
+export enum AttemptPolicy {
+  BEST = 'BEST',
+  LATEST = 'LATEST',
+}
 
 export const TRUE_FALSE_OPTIONS = [
   { id: 'true', text: 'True' },

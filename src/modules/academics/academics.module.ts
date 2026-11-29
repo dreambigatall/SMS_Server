@@ -73,6 +73,9 @@ import { StudentOnlineExamsController } from './online-exams/student-online-exam
 import { SebConfigController } from './online-exams/seb-config.controller';
 import { SebService } from './online-exams/seb/seb.service';
 import { OnlineExamSebConfig } from './entities/online-exam-seb-config.entity';
+import { OnlineExamAccommodation } from './entities/online-exam-accommodation.entity';
+import { OnlineExamScoreLink } from './entities/online-exam-score-link.entity';
+import { OnlineExamIntegrationService } from './online-exams/services/online-exam-integration.service';
 
 @Module({
   imports: [
@@ -112,6 +115,8 @@ import { OnlineExamSebConfig } from './entities/online-exam-seb-config.entity';
       ExamAttemptAnswer,
       ExamAttemptEvent,
       OnlineExamSebConfig,
+      OnlineExamAccommodation,
+      OnlineExamScoreLink,
     ]),
   ],
   controllers: [
@@ -155,6 +160,7 @@ import { OnlineExamSebConfig } from './entities/online-exam-seb-config.entity';
     OnlineExamsService,
     OnlineExamAttemptsService,
     SebService,
+    OnlineExamIntegrationService,
   ],
   exports: [AcademicContextService],
 })
