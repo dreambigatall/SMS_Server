@@ -89,6 +89,9 @@ export class ExamAttempt extends BaseEntity {
   })
   gradingStatus!: AttemptGradingStatus;
 
+  @Column({ type: 'boolean', default: false })
+  startedInSeb!: boolean;
+
   @Column({ type: 'varchar', length: 64, nullable: true })
   ipAddress?: string | null;
 

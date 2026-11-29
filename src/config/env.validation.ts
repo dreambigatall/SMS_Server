@@ -35,6 +35,18 @@ export const envValidationSchema = Joi.object({
   // Express uses it to derive the real client IP from X-Forwarded-For.
   TRUST_PROXY_HOPS: Joi.number().integer().min(0).max(10).default(0),
 
+  // Public origins as browsers see them, e.g. https://api.school.com and
+  // https://app.school.com. Safe Exam Browser hashes are computed over the
+  // exact URL, so set these when the API runs behind a proxy.
+  PUBLIC_API_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .optional(),
+  PUBLIC_APP_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .optional(),
+  // Lifetime of the signed link that hands a .seb config to SEB.
+  SEB_LINK_TTL_SECONDS: Joi.number().integer().min(60).max(3600).default(600),
+
   TYPEORM_SYNCHRONIZE: Joi.boolean()
     .truthy('true')
     .falsy('false')

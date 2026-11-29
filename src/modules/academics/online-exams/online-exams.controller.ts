@@ -9,8 +9,11 @@ import {
   Post,
   Put,
   Query,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../auth/guards/permissions.guard';
 import { RequireAnyPermissions } from '../../auth/permissions.decorator';
@@ -26,6 +29,7 @@ import {
   ReplaceOnlineExamQuestionsDto,
   UpdateOnlineExamDto,
   UpdateOnlineExamStatusDto,
+  UpdateSebSettingsDto,
 } from './dto/online-exam.dto';
 import { OnlineExamsService } from './services/online-exams.service';
 
@@ -90,6 +94,44 @@ export class OnlineExamsController {
     @Body() dto: UpdateOnlineExamStatusDto,
   ) {
     return this.exams.updateStatus(user, id, dto);
+  }
+
+  @Get(':id/seb')
+  getSeb(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('id', uuid) id: string,
+  ) {
+    return this.exams.getSebSettings(user, id);
+  }
+
+  @Patch(':id/seb')
+  updateSeb(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('id', uuid) id: string,
+    @Body() dto: UpdateSebSettingsDto,
+  ) {
+    return this.exams.updateSebSettings(user, id, dto);
+  }
+
+  /** Multipart upload, field name "file". .seb files are typically < 100 KB. */
+  @Post(':id/seb/config-file')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 1024 * 1024, files: 1 } }),
+  )
+  uploadSebConfig(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('id', uuid) id: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+  ) {
+    return this.exams.uploadSebConfig(user, id, file);
+  }
+
+  @Delete(':id/seb/config-file')
+  removeSebConfig(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('id', uuid) id: string,
+  ) {
+    return this.exams.removeSebConfig(user, id);
   }
 
   @Delete(':id')

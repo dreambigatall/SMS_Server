@@ -92,6 +92,18 @@ export class OnlineExam extends BaseEntity {
   @Column({ type: 'timestamptz', nullable: true })
   publishedAt?: Date | null;
 
+  /** When true, attempts only work inside Safe Exam Browser. */
+  @Column({ type: 'boolean', default: false })
+  sebRequired!: boolean;
+
+  /** SEB Config Keys (64 hex chars) accepted for this exam. */
+  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  sebConfigKeys!: string[];
+
+  /** Optional Browser Exam Keys; these change with every SEB version. */
+  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  sebBrowserExamKeys!: string[];
+
   @Column({ type: 'uuid' })
   createdByUserId!: string;
 

@@ -270,3 +270,31 @@ export class AttemptEventDto {
   @IsObject()
   details?: Record<string, unknown>;
 }
+
+export class UpdateSebSettingsDto {
+  @IsOptional()
+  @IsBoolean()
+  sebRequired?: boolean;
+
+  /** Config Keys shown in the SEB Config Tool (64 hex characters each). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @Matches(/^\s*[A-Fa-f0-9]{64}\s*$/, {
+    each: true,
+    message: 'Each Config Key must be 64 hexadecimal characters',
+  })
+  configKeys?: string[];
+
+  /** Optional Browser Exam Keys (one per SEB version/platform you allow). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @Matches(/^\s*[A-Fa-f0-9]{64}\s*$/, {
+    each: true,
+    message: 'Each Browser Exam Key must be 64 hexadecimal characters',
+  })
+  browserExamKeys?: string[];
+}

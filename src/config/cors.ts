@@ -20,7 +20,17 @@ export function buildCorsOptions(
   const origins = parseCorsOrigins(rawOrigins);
   const base: CorsOptions = {
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Platform-Admin-Key'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Platform-Admin-Key',
+      // Added by Safe Exam Browser / our SEB JavaScript fallback.
+      'X-SafeExamBrowser-ConfigKeyHash',
+      'X-SafeExamBrowser-RequestHash',
+      'X-SEB-Page-Url',
+      'X-SEB-JS-Config-Key-Hash',
+      'X-SEB-JS-Browser-Exam-Key-Hash',
+    ],
     maxAge: 600,
   };
 
