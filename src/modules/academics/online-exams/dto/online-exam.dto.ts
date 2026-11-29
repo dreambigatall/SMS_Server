@@ -25,6 +25,8 @@ import {
   OnlineExamStatus,
   OnlineQuestionType,
   ResultsVisibility,
+  AttemptPolicy,
+  ScoreTargetType,
 } from '../enums/online-exam.enums';
 
 export const MAX_QUESTIONS_PER_EXAM = 200;
@@ -297,4 +299,51 @@ export class UpdateSebSettingsDto {
     message: 'Each Browser Exam Key must be 64 hexadecimal characters',
   })
   browserExamKeys?: string[];
+}
+
+export class PushScoresDto {
+  @IsEnum(ScoreTargetType)
+  target!: ScoreTargetType;
+
+  /** Required when target is EXAM_PERIOD. */
+  @IsOptional()
+  @IsUUID('4')
+  examPeriodId?: string;
+
+  @IsOptional()
+  @IsEnum(AttemptPolicy)
+  attemptPolicy?: AttemptPolicy;
+
+  /** Students who never sat the exam: leave blank (default) or record 0. */
+  @IsOptional()
+  @IsIn(['SKIP', 'ZERO'])
+  missingAs?: 'SKIP' | 'ZERO';
+}
+
+export class SetAccommodationDto {
+  @IsUUID('4')
+  studentId!: string;
+
+  /** 0 removes the accommodation. */
+  @IsInt()
+  @Min(0)
+  @Max(600)
+  extraMinutes!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  note?: string;
+}
+
+export class ExtendAttemptDto {
+  @IsInt()
+  @Min(1)
+  @Max(240)
+  minutes!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  reason?: string;
 }

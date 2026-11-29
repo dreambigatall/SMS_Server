@@ -753,7 +753,7 @@ export class OnlineExamsService {
     return !!user.permissions?.includes(PermissionKeys.MANAGE_ONLINE_EXAMS);
   }
 
-  private async getExamForStaffOrThrow(user: CurrentUser, examId: string) {
+  async getExamForStaffOrThrow(user: CurrentUser, examId: string) {
     const exam = await this.dataSource.getRepository(OnlineExam).findOne({
       where: { id: examId, schoolId: user.schoolId, deletedAt: IsNull() },
       relations: {

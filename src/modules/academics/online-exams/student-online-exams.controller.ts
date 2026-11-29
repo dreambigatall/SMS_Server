@@ -90,6 +90,15 @@ export class StudentOnlineExamsController {
     return this.attempts.getAttempt(user, attemptId, this.meta(req));
   }
 
+  @Get('exam-attempts/:attemptId/status')
+  status(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('attemptId', uuid) attemptId: string,
+    @Req() req: Request,
+  ) {
+    return this.attempts.getAttemptStatus(user, attemptId, this.meta(req));
+  }
+
   @Put('exam-attempts/:attemptId/answers/:questionId')
   saveAnswer(
     @CurrentUserDecorator() user: CurrentUser,

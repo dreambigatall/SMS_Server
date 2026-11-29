@@ -300,14 +300,12 @@ describe('OnlineExamsService', () => {
   });
 
   it('refuses to publish an SEB exam without its config file', async () => {
-    repos
-      .get(OnlineExam)!
-      .findOne.mockResolvedValue(
-        exam({
-          sebRequired: true,
-          sebConfigKeys: ['f'.repeat(64)],
-        } as Partial<OnlineExam>),
-      );
+    repos.get(OnlineExam)!.findOne.mockResolvedValue(
+      exam({
+        sebRequired: true,
+        sebConfigKeys: ['f'.repeat(64)],
+      } as Partial<OnlineExam>),
+    );
     attempts.countQuestions.mockResolvedValue(new Map([['exam-1', 3]]));
     await expect(
       service.updateStatus(manager, 'exam-1', {
