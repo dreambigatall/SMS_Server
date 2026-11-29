@@ -70,6 +70,9 @@ import { OnlineExamsService } from './online-exams/services/online-exams.service
 import { OnlineExamAttemptsService } from './online-exams/services/online-exam-attempts.service';
 import { OnlineExamsController } from './online-exams/online-exams.controller';
 import { StudentOnlineExamsController } from './online-exams/student-online-exams.controller';
+import { SebConfigController } from './online-exams/seb-config.controller';
+import { SebService } from './online-exams/seb/seb.service';
+import { OnlineExamSebConfig } from './entities/online-exam-seb-config.entity';
 
 @Module({
   imports: [
@@ -108,6 +111,7 @@ import { StudentOnlineExamsController } from './online-exams/student-online-exam
       ExamAttempt,
       ExamAttemptAnswer,
       ExamAttemptEvent,
+      OnlineExamSebConfig,
     ]),
   ],
   controllers: [
@@ -129,6 +133,7 @@ import { StudentOnlineExamsController } from './online-exams/student-online-exam
     TeachingDashboardController,
     OnlineExamsController,
     StudentOnlineExamsController,
+    SebConfigController,
   ],
   providers: [
     AcademicYearsService,
@@ -149,6 +154,7 @@ import { StudentOnlineExamsController } from './online-exams/student-online-exam
     TeachingDashboardService,
     OnlineExamsService,
     OnlineExamAttemptsService,
+    SebService,
   ],
   exports: [AcademicContextService],
 })

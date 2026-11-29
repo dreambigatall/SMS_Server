@@ -28,6 +28,9 @@ import { OnlineExamQuestion } from '../../entities/online-exam-question.entity';
 import { OnlineExamSection } from '../../entities/online-exam-section.entity';
 import { OnlineExam } from '../../entities/online-exam.entity';
 import { SectionEnrollment } from '../../entities/section-enrollment.entity';
+import { OnlineExamSebConfig } from '../../entities/online-exam-seb-config.entity';
+import { SebRequestContext } from '../seb/seb-verification';
+import { SebService } from '../seb/seb.service';
 import { AttemptEventDto, SaveAnswerDto } from '../dto/online-exam.dto';
 import {
   AttemptGradingStatus,
@@ -45,7 +48,12 @@ import {
   validateAnswerShape,
 } from './online-exam-grading';
 
-export type RequestMeta = { ip?: string | null; userAgent?: string | null };
+export type RequestMeta = {
+  ip?: string | null;
+  userAgent?: string | null;
+  /** Safe Exam Browser proof carried by the request (Phase 3). */
+  seb?: SebRequestContext;
+};
 
 type StudentContext = {
   studentId: string;
@@ -70,7 +78,10 @@ export class OnlineExamAttemptsService
   private readonly logger = new Logger(OnlineExamAttemptsService.name);
   private sweepTimer?: NodeJS.Timeout;
 
-  constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly seb: SebService,
+  ) {}
 
   onApplicationBootstrap() {
     if (process.env.NODE_ENV === 'test') return;
@@ -152,6 +163,7 @@ export class OnlineExamAttemptsService
           maxAttempts: exam.maxAttempts,
           totalPoints: Number(exam.totalPoints),
           questionCount: questionCounts.get(exam.id) ?? 0,
+          sebRequired: exam.sebRequired ?? false,
           availability,
           attemptsUsed: mine.length,
           inProgressAttemptId: inProgress?.id ?? null,
@@ -197,6 +209,7 @@ export class OnlineExamAttemptsService
         { opensAt: exam.opensAt, closesAt: exam.closesAt },
       );
     }
+    const sebCheck = this.seb.assertAllowed(exam, meta.seb);
 
     const attemptsRepo = this.dataSource.getRepository(ExamAttempt);
     const existing = await attemptsRepo.findOne({
@@ -252,6 +265,7 @@ export class OnlineExamAttemptsService
           gradingStatus: AttemptGradingStatus.PENDING,
           ipAddress: meta.ip?.slice(0, 64) ?? null,
           userAgent: meta.userAgent?.slice(0, 255) ?? null,
+          startedInSeb: !!sebCheck?.ok,
           status: RecordStatus.ACTIVE,
           createdById: user.userId,
         }),
@@ -278,8 +292,15 @@ export class OnlineExamAttemptsService
     return this.buildAttemptView(attempt, exam);
   }
 
-  async getAttempt(user: CurrentUser, attemptId: string) {
+  async getAttempt(
+    user: CurrentUser,
+    attemptId: string,
+    meta: RequestMeta = {},
+  ) {
     let attempt = await this.getOwnAttemptOrThrow(user, attemptId);
+    if (attempt.attemptStatus === ExamAttemptStatus.IN_PROGRESS) {
+      await this.assertSebForAttempt(attempt, meta);
+    }
     if (
       attempt.attemptStatus === ExamAttemptStatus.IN_PROGRESS &&
       this.isPastGrace(attempt, new Date())
@@ -302,6 +323,9 @@ export class OnlineExamAttemptsService
   ) {
     const owned = await this.getOwnAttemptOrThrow(user, attemptId);
     const now = new Date();
+    if (owned.attemptStatus === ExamAttemptStatus.IN_PROGRESS) {
+      await this.assertSebForAttempt(owned, meta);
+    }
 
     if (
       owned.attemptStatus === ExamAttemptStatus.IN_PROGRESS &&
@@ -361,9 +385,10 @@ export class OnlineExamAttemptsService
     });
   }
 
-  async submit(user: CurrentUser, attemptId: string) {
+  async submit(user: CurrentUser, attemptId: string, meta: RequestMeta = {}) {
     const attempt = await this.getOwnAttemptOrThrow(user, attemptId);
     if (attempt.attemptStatus === ExamAttemptStatus.IN_PROGRESS) {
+      await this.assertSebForAttempt(attempt, meta);
       await this.finalizeAttempt(attempt.id, ExamAttemptStatus.SUBMITTED);
     }
     return this.getResult(user, attemptId);
@@ -379,6 +404,7 @@ export class OnlineExamAttemptsService
     if (attempt.attemptStatus !== ExamAttemptStatus.IN_PROGRESS) {
       return { recorded: false };
     }
+    await this.assertSebForAttempt(attempt, meta);
     const count = await this.dataSource.getRepository(ExamAttemptEvent).count({
       where: {
         attemptId,
@@ -455,6 +481,81 @@ export class OnlineExamAttemptsService
         };
       }),
     };
+  }
+
+  // ------------------------------------------------------- Safe Exam Browser
+
+  /**
+   * Issues a short-lived sebs:// link that makes SEB download this exam's
+   * .seb file. The file itself needs no login, so the link is signed.
+   */
+  async createSebLaunch(user: CurrentUser, examId: string, apiBaseUrl: string) {
+    const ctx = await this.getStudentContext(user);
+    const exam = await this.dataSource.getRepository(OnlineExam).findOne({
+      where: { id: examId, schoolId: user.schoolId, deletedAt: IsNull() },
+      relations: { sections: true },
+    });
+    if (!exam || !this.isAssignedTo(exam, ctx)) {
+      throw new AppForbiddenException(
+        'This exam is not assigned to your class',
+        AppErrorCodes.ONLINE_EXAM_NOT_ASSIGNED,
+      );
+    }
+    const hasFile = await this.dataSource
+      .getRepository(OnlineExamSebConfig)
+      .exists({ where: { examId: exam.id } });
+    if (!exam.sebRequired || !hasFile) {
+      throw new AppBadRequestException(
+        'This exam has no Safe Exam Browser configuration',
+        AppErrorCodes.SEB_NOT_CONFIGURED,
+      );
+    }
+    const { token, expiresAt } = this.seb.createLinkToken({
+      examId: exam.id,
+      schoolId: user.schoolId,
+      userId: user.userId,
+    });
+    const base = (this.seb.publicApiUrl ?? apiBaseUrl).replace(/\/+$/, '');
+    const downloadUrl = `${base}/api/seb/config/${token}.seb`;
+    return {
+      sebUrl: this.seb.toSebScheme(downloadUrl),
+      downloadUrl,
+      expiresAt,
+    };
+  }
+
+  /** Resolves a signed link to the stored .seb file. */
+  async getSebConfigFile(fileToken: string) {
+    const token = fileToken.replace(/\.seb$/i, '');
+    const payload = this.seb.verifyLinkToken(token);
+    const file = await this.dataSource
+      .getRepository(OnlineExamSebConfig)
+      .createQueryBuilder('f')
+      .addSelect('f.content')
+      .innerJoin('f.exam', 'exam')
+      .where('f.examId = :examId', { examId: payload.examId })
+      .andWhere('exam.schoolId = :schoolId', { schoolId: payload.schoolId })
+      .andWhere('exam.deletedAt IS NULL')
+      .getOne();
+    if (!file) throw new NotFoundException('Configuration not found');
+    return { fileName: file.fileName, content: file.content };
+  }
+
+  private async assertSebForAttempt(attempt: ExamAttempt, meta: RequestMeta) {
+    try {
+      this.seb.assertAllowed(attempt.exam, meta.seb);
+    } catch (err) {
+      await this.logEvent(attempt.id, ExamAttemptEventType.SEB_CHECK_FAILED, {
+        ip: meta.ip,
+        details: {
+          reason:
+            (err as { response?: { details?: { reason?: string } } }).response
+              ?.details?.reason ?? 'UNKNOWN',
+          userAgent: meta.seb?.userAgent?.slice(0, 200) ?? null,
+        },
+      });
+      throw err;
+    }
   }
 
   // ----------------------------------------------------------------- shared
@@ -655,6 +756,7 @@ export class OnlineExamAttemptsService
         durationMinutes: exam.durationMinutes,
         totalPoints: Number(exam.totalPoints),
         resultsVisibility: exam.resultsVisibility,
+        sebRequired: exam.sebRequired ?? false,
       },
     };
     if (!inProgress) return { ...base, questions: [], answers: {} };

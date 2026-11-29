@@ -37,6 +37,7 @@ import {
   ReplaceOnlineExamQuestionsDto,
   UpdateOnlineExamDto,
   UpdateOnlineExamStatusDto,
+  UpdateSebSettingsDto,
 } from '../dto/online-exam.dto';
 import {
   AttemptGradingStatus,
@@ -49,6 +50,10 @@ import {
 } from '../enums/online-exam.enums';
 import { roundPoints } from './online-exam-grading';
 import { OnlineExamAttemptsService } from './online-exam-attempts.service';
+import { createHash } from 'crypto';
+import { OnlineExamSebConfig } from '../../entities/online-exam-seb-config.entity';
+import { normalizeSebKey } from '../seb/seb-verification';
+import { SebService } from '../seb/seb.service';
 
 const ALLOWED_TRANSITIONS: Record<OnlineExamStatus, OnlineExamStatus[]> = {
   [OnlineExamStatus.DRAFT]: [
@@ -84,6 +89,7 @@ export class OnlineExamsService {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly attempts: OnlineExamAttemptsService,
+    private readonly seb: SebService,
   ) {}
 
   async list(user: CurrentUser, query: OnlineExamsQueryDto) {
@@ -381,6 +387,7 @@ export class OnlineExamsService {
           AppErrorCodes.ONLINE_EXAM_NOT_READY,
         );
       }
+      if (exam.sebRequired) await this.assertSebReady(exam);
     }
     if (
       exam.examStatus === OnlineExamStatus.PUBLISHED &&
@@ -412,6 +419,145 @@ export class OnlineExamsService {
       await this.attempts.finalizeAllInProgress(exam.id);
     }
     return this.getDetail(user, exam.id);
+  }
+
+  // ------------------------------------------------------- Safe Exam Browser
+
+  async getSebSettings(user: CurrentUser, examId: string) {
+    const exam = await this.getExamForStaffOrThrow(user, examId);
+    const file = await this.dataSource
+      .getRepository(OnlineExamSebConfig)
+      .findOne({ where: { examId: exam.id } });
+    return {
+      examId: exam.id,
+      sebRequired: exam.sebRequired,
+      configKeys: exam.sebConfigKeys ?? [],
+      browserExamKeys: exam.sebBrowserExamKeys ?? [],
+      configFile: file
+        ? {
+            fileName: file.fileName,
+            sizeBytes: file.sizeBytes,
+            sha256: file.sha256,
+            updatedAt: file.updatedAt,
+          }
+        : null,
+      ...this.seb.sebUrlsFor(exam.id),
+    };
+  }
+
+  async updateSebSettings(
+    user: CurrentUser,
+    examId: string,
+    dto: UpdateSebSettingsDto,
+  ) {
+    const exam = await this.getExamForStaffOrThrow(user, examId);
+    this.assertSebEditable(exam);
+
+    const configKeys = dto.configKeys
+      ? [...new Set(dto.configKeys.map(normalizeSebKey))]
+      : exam.sebConfigKeys;
+    const browserExamKeys = dto.browserExamKeys
+      ? [...new Set(dto.browserExamKeys.map(normalizeSebKey))]
+      : exam.sebBrowserExamKeys;
+    const sebRequired = dto.sebRequired ?? exam.sebRequired;
+
+    // A published exam must stay takeable: don't allow switching SEB on (or
+    // removing the last key) unless it's fully configured.
+    if (exam.examStatus === OnlineExamStatus.PUBLISHED && sebRequired) {
+      await this.assertSebReady({
+        ...exam,
+        sebConfigKeys: configKeys,
+        sebBrowserExamKeys: browserExamKeys,
+      });
+    }
+
+    await this.dataSource.getRepository(OnlineExam).update(
+      { id: exam.id },
+      {
+        sebRequired,
+        sebConfigKeys: configKeys,
+        sebBrowserExamKeys: browserExamKeys,
+        updatedById: user.userId,
+      },
+    );
+    return this.getSebSettings(user, exam.id);
+  }
+
+  async uploadSebConfig(
+    user: CurrentUser,
+    examId: string,
+    file: { originalname?: string; buffer?: Buffer; size?: number } | undefined,
+  ) {
+    const exam = await this.getExamForStaffOrThrow(user, examId);
+    this.assertSebEditable(exam);
+    if (!file?.buffer?.length) {
+      throw new BadRequestException('Choose a .seb file to upload');
+    }
+    const fileName = (file.originalname || 'exam.seb').slice(0, 200);
+    if (!/\.seb$/i.test(fileName)) {
+      throw new BadRequestException('The file must have a .seb extension');
+    }
+
+    const repo = this.dataSource.getRepository(OnlineExamSebConfig);
+    const existing = await repo.findOne({ where: { examId: exam.id } });
+    await repo.save(
+      repo.create({
+        ...(existing ? { id: existing.id } : {}),
+        examId: exam.id,
+        fileName,
+        content: file.buffer,
+        sizeBytes: file.buffer.length,
+        sha256: createHash('sha256').update(file.buffer).digest('hex'),
+        uploadedById: user.userId,
+      }),
+    );
+    return this.getSebSettings(user, exam.id);
+  }
+
+  async removeSebConfig(user: CurrentUser, examId: string) {
+    const exam = await this.getExamForStaffOrThrow(user, examId);
+    this.assertSebEditable(exam);
+    if (exam.sebRequired && exam.examStatus === OnlineExamStatus.PUBLISHED) {
+      throw new AppConflictException(
+        'Turn off "Require Safe Exam Browser" before removing the config file of a published exam',
+        AppErrorCodes.ONLINE_EXAM_LOCKED,
+      );
+    }
+    await this.dataSource
+      .getRepository(OnlineExamSebConfig)
+      .delete({ examId: exam.id });
+    return this.getSebSettings(user, exam.id);
+  }
+
+  private assertSebEditable(exam: OnlineExam) {
+    if (
+      exam.examStatus === OnlineExamStatus.CLOSED ||
+      exam.examStatus === OnlineExamStatus.ARCHIVED
+    ) {
+      throw new AppConflictException(
+        'Safe Exam Browser settings can no longer change for a closed exam',
+        AppErrorCodes.ONLINE_EXAM_LOCKED,
+      );
+    }
+  }
+
+  private async assertSebReady(
+    exam: Pick<OnlineExam, 'id' | 'sebConfigKeys' | 'sebBrowserExamKeys'>,
+  ) {
+    const hasKeys =
+      (exam.sebConfigKeys?.length ?? 0) +
+        (exam.sebBrowserExamKeys?.length ?? 0) >
+      0;
+    const hasFile = await this.dataSource
+      .getRepository(OnlineExamSebConfig)
+      .exists({ where: { examId: exam.id } });
+    if (!hasKeys || !hasFile) {
+      throw new AppBadRequestException(
+        'Upload the .seb file and add its Config Key before requiring Safe Exam Browser',
+        AppErrorCodes.SEB_NOT_CONFIGURED,
+        { hasKeys, hasFile },
+      );
+    }
   }
 
   async remove(user: CurrentUser, examId: string) {
@@ -842,6 +988,7 @@ export class OnlineExamsService {
       resultsVisibility: exam.resultsVisibility,
       totalPoints: Number(exam.totalPoints),
       publishedAt: exam.publishedAt ?? null,
+      sebRequired: exam.sebRequired ?? false,
       createdBy: exam.createdByUser
         ? {
             id: exam.createdByUser.id,
@@ -866,6 +1013,7 @@ export class OnlineExamsService {
       attemptNumber: a.attemptNumber,
       status: a.attemptStatus,
       gradingStatus: a.gradingStatus,
+      startedInSeb: a.startedInSeb ?? false,
       startedAt: a.startedAt,
       deadlineAt: a.deadlineAt,
       submittedAt: a.submittedAt ?? null,

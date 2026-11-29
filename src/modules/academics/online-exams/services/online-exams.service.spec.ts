@@ -16,6 +16,8 @@ import {
 } from '../enums/online-exam.enums';
 import { OnlineExamAttemptsService } from './online-exam-attempts.service';
 import { OnlineExamsService } from './online-exams.service';
+import { SebService } from '../seb/seb.service';
+import { OnlineExamSebConfig } from '../../entities/online-exam-seb-config.entity';
 
 type RepoMock = Record<string, jest.Mock>;
 
@@ -92,6 +94,10 @@ describe('OnlineExamsService', () => {
         repo({ find: jest.fn().mockResolvedValue([{ id: 'section-1' }]) }),
       ],
       [TeacherAssignment, repo()],
+      [
+        OnlineExamSebConfig,
+        repo({ exists: jest.fn().mockResolvedValue(false) }),
+      ],
     ]);
     const m = { getRepository: (e: unknown) => repos.get(e) };
     const dataSource = {
@@ -109,6 +115,7 @@ describe('OnlineExamsService', () => {
     service = new OnlineExamsService(
       dataSource as unknown as DataSource,
       attempts as unknown as OnlineExamAttemptsService,
+      { sebUrlsFor: () => ({}) } as unknown as SebService,
     );
   });
 
@@ -290,5 +297,44 @@ describe('OnlineExamsService', () => {
     ).rejects.toMatchObject({
       response: { message: 'At most 2 points can be awarded for question 1' },
     });
+  });
+
+  it('refuses to publish an SEB exam without its config file', async () => {
+    repos
+      .get(OnlineExam)!
+      .findOne.mockResolvedValue(
+        exam({
+          sebRequired: true,
+          sebConfigKeys: ['f'.repeat(64)],
+        } as Partial<OnlineExam>),
+      );
+    attempts.countQuestions.mockResolvedValue(new Map([['exam-1', 3]]));
+    await expect(
+      service.updateStatus(manager, 'exam-1', {
+        status: OnlineExamStatus.PUBLISHED,
+      }),
+    ).rejects.toMatchObject({
+      response: { code: AppErrorCodes.SEB_NOT_CONFIGURED },
+    });
+  });
+
+  it('normalises and de-duplicates SEB keys', async () => {
+    const k = 'A'.repeat(64);
+    await service.updateSebSettings(manager, 'exam-1', {
+      configKeys: [k, ` ${k.toLowerCase()} `],
+    });
+    expect(repos.get(OnlineExam)!.update).toHaveBeenCalledWith(
+      { id: 'exam-1' },
+      expect.objectContaining({ sebConfigKeys: ['a'.repeat(64)] }),
+    );
+  });
+
+  it('rejects non-.seb uploads', async () => {
+    await expect(
+      service.uploadSebConfig(manager, 'exam-1', {
+        originalname: 'notes.txt',
+        buffer: Buffer.from('x'),
+      }),
+    ).rejects.toThrow('The file must have a .seb extension');
   });
 });

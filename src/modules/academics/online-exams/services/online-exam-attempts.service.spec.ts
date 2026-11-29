@@ -17,6 +17,21 @@ import {
   ResultsVisibility,
 } from '../enums/online-exam.enums';
 import { OnlineExamAttemptsService } from './online-exam-attempts.service';
+import { ConfigService } from '@nestjs/config';
+import { OnlineExamSebConfig } from '../../entities/online-exam-seb-config.entity';
+import { sebHash } from '../seb/seb-verification';
+import { SebService } from '../seb/seb.service';
+
+const SEB_KEY = 'e'.repeat(64);
+const sebService = new SebService({
+  get: (k: string) =>
+    ({
+      JWT_SECRET: 'spec-secret',
+      PUBLIC_APP_URL: 'https://app.school.test',
+      SEB_LINK_TTL_SECONDS: 600,
+    })[k],
+  getOrThrow: () => 'spec-secret',
+} as unknown as ConfigService);
 
 type RepoMock = Record<string, jest.Mock>;
 
@@ -113,6 +128,10 @@ describe('OnlineExamAttemptsService', () => {
       [ExamAttempt, repo()],
       [ExamAttemptAnswer, repo()],
       [ExamAttemptEvent, repo()],
+      [
+        OnlineExamSebConfig,
+        repo({ exists: jest.fn().mockResolvedValue(true) }),
+      ],
     ]);
     const manager = { getRepository: (e: unknown) => repos.get(e) };
     const dataSource = {
@@ -122,6 +141,7 @@ describe('OnlineExamAttemptsService', () => {
     };
     service = new OnlineExamAttemptsService(
       dataSource as unknown as DataSource,
+      sebService,
     );
   });
 
@@ -317,5 +337,94 @@ describe('OnlineExamAttemptsService', () => {
       answerKeyVisible: false,
     });
     expect(JSON.stringify(result)).not.toContain('correctOptionIds');
+  });
+
+  describe('Safe Exam Browser', () => {
+    const sebExam = () =>
+      openExam({
+        sebRequired: true,
+        sebConfigKeys: [SEB_KEY],
+        sebBrowserExamKeys: [],
+      } as Partial<OnlineExam>);
+    const url =
+      'https://api.school.test/api/student/online-exams/exam-1/attempts';
+
+    beforeEach(() => {
+      repos.get(OnlineExam)!.findOne.mockResolvedValue(sebExam());
+    });
+
+    it('refuses to start outside SEB', async () => {
+      await expect(
+        service.startAttempt(student, 'exam-1', {
+          seb: { absoluteUrl: url, userAgent: 'Chrome' },
+        }),
+      ).rejects.toMatchObject({
+        response: { code: AppErrorCodes.SEB_REQUIRED },
+      });
+      expect(repos.get(ExamAttempt)!.save).not.toHaveBeenCalled();
+    });
+
+    it('starts inside SEB and records it on the attempt', async () => {
+      await service.startAttempt(student, 'exam-1', {
+        seb: { absoluteUrl: url, configKeyHash: sebHash(url, SEB_KEY) },
+      });
+      expect(repos.get(ExamAttempt)!.save.mock.calls[0][0]).toMatchObject({
+        startedInSeb: true,
+      });
+    });
+
+    it('logs and blocks answers sent from a normal browser', async () => {
+      repos.get(ExamAttempt)!.findOne.mockResolvedValue({
+        id: 'attempt-1',
+        examId: 'exam-1',
+        attemptStatus: ExamAttemptStatus.IN_PROGRESS,
+        deadlineAt: new Date(Date.now() + 600_000),
+        exam: sebExam(),
+      });
+
+      await expect(
+        service.saveAnswer(
+          student,
+          'attempt-1',
+          'q1',
+          { answer: { optionId: 'b' } },
+          { seb: { absoluteUrl: url } },
+        ),
+      ).rejects.toMatchObject({
+        response: { code: AppErrorCodes.SEB_REQUIRED },
+      });
+      expect(repos.get(ExamAttemptEvent)!.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'SEB_CHECK_FAILED',
+          details: expect.objectContaining({ reason: 'NOT_IN_SEB' }),
+        }),
+      );
+      expect(repos.get(ExamAttemptAnswer)!.upsert).not.toHaveBeenCalled();
+    });
+
+    it('issues a signed sebs:// launch link', async () => {
+      const launch = await service.createSebLaunch(
+        student,
+        'exam-1',
+        'https://api.school.test',
+      );
+      expect(launch.sebUrl).toMatch(
+        /^sebs:\/\/api\.school\.test\/api\/seb\/config\/.+\.seb$/,
+      );
+      const token = launch.downloadUrl
+        .split('/')
+        .pop()!
+        .replace(/\.seb$/, '');
+      expect(sebService.verifyLinkToken(token).examId).toBe('exam-1');
+    });
+
+    it('does not issue launch links for exams without SEB', async () => {
+      repos.get(OnlineExam)!.findOne.mockResolvedValue(openExam());
+      await expect(
+        service.createSebLaunch(student, 'exam-1', 'https://api.school.test'),
+      ).rejects.toMatchObject({
+        response: { code: AppErrorCodes.SEB_NOT_CONFIGURED },
+      });
+    });
   });
 });

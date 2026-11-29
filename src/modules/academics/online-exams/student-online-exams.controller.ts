@@ -25,22 +25,32 @@ import {
   OnlineExamAttemptsService,
   RequestMeta,
 } from './services/online-exam-attempts.service';
+import { buildSebContext } from './seb/seb-verification';
+import { SebService } from './seb/seb.service';
 
 const uuid = new ParseUUIDPipe({ version: '4' });
 
-function meta(req: Request): RequestMeta {
-  return { ip: req.ip ?? null, userAgent: req.get('user-agent') ?? null };
-}
-
 /**
- * Student exam-taking API. Phase 3 adds the Safe Exam Browser guard to the
- * attempt endpoints below.
+ * Student exam-taking API. For exams that require Safe Exam Browser, every
+ * attempt endpoint (start, read, answer, submit, events) verifies the SEB
+ * key hashes carried by the request.
  */
 @Controller('student')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions(PermissionKeys.TAKE_ONLINE_EXAMS)
 export class StudentOnlineExamsController {
-  constructor(private readonly attempts: OnlineExamAttemptsService) {}
+  constructor(
+    private readonly attempts: OnlineExamAttemptsService,
+    private readonly seb: SebService,
+  ) {}
+
+  private meta(req: Request): RequestMeta {
+    return {
+      ip: req.ip ?? null,
+      userAgent: req.get('user-agent') ?? null,
+      seb: buildSebContext(req, this.seb.publicApiUrl),
+    };
+  }
 
   @Get('online-exams')
   list(@CurrentUserDecorator() user: CurrentUser) {
@@ -53,15 +63,31 @@ export class StudentOnlineExamsController {
     @Param('examId', uuid) examId: string,
     @Req() req: Request,
   ) {
-    return this.attempts.startAttempt(user, examId, meta(req));
+    return this.attempts.startAttempt(user, examId, this.meta(req));
+  }
+
+  /** Returns a short-lived sebs:// link that opens the exam in SEB. */
+  @Post('online-exams/:examId/seb-launch')
+  @HttpCode(HttpStatus.OK)
+  sebLaunch(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('examId', uuid) examId: string,
+    @Req() req: Request,
+  ) {
+    return this.attempts.createSebLaunch(
+      user,
+      examId,
+      `${req.protocol}://${req.get('host') ?? 'localhost'}`,
+    );
   }
 
   @Get('exam-attempts/:attemptId')
   getAttempt(
     @CurrentUserDecorator() user: CurrentUser,
     @Param('attemptId', uuid) attemptId: string,
+    @Req() req: Request,
   ) {
-    return this.attempts.getAttempt(user, attemptId);
+    return this.attempts.getAttempt(user, attemptId, this.meta(req));
   }
 
   @Put('exam-attempts/:attemptId/answers/:questionId')
@@ -77,7 +103,7 @@ export class StudentOnlineExamsController {
       attemptId,
       questionId,
       dto,
-      meta(req),
+      this.meta(req),
     );
   }
 
@@ -86,8 +112,9 @@ export class StudentOnlineExamsController {
   submit(
     @CurrentUserDecorator() user: CurrentUser,
     @Param('attemptId', uuid) attemptId: string,
+    @Req() req: Request,
   ) {
-    return this.attempts.submit(user, attemptId);
+    return this.attempts.submit(user, attemptId, this.meta(req));
   }
 
   @Post('exam-attempts/:attemptId/events')
@@ -98,7 +125,7 @@ export class StudentOnlineExamsController {
     @Body() dto: AttemptEventDto,
     @Req() req: Request,
   ) {
-    return this.attempts.recordEvent(user, attemptId, dto, meta(req));
+    return this.attempts.recordEvent(user, attemptId, dto, this.meta(req));
   }
 
   @Get('exam-attempts/:attemptId/result')
