@@ -60,6 +60,16 @@ import { AcademicContextService } from './academic-context/academic-context.serv
 import { AcademicContextController } from './academic-context/academic-context.controller';
 import { TeachingDashboardService } from './teaching-dashboard/teaching-dashboard.service';
 import { TeachingDashboardController } from './teaching-dashboard/teaching-dashboard.controller';
+import { OnlineExam } from './entities/online-exam.entity';
+import { OnlineExamSection } from './entities/online-exam-section.entity';
+import { OnlineExamQuestion } from './entities/online-exam-question.entity';
+import { ExamAttempt } from './entities/exam-attempt.entity';
+import { ExamAttemptAnswer } from './entities/exam-attempt-answer.entity';
+import { ExamAttemptEvent } from './entities/exam-attempt-event.entity';
+import { OnlineExamsService } from './online-exams/services/online-exams.service';
+import { OnlineExamAttemptsService } from './online-exams/services/online-exam-attempts.service';
+import { OnlineExamsController } from './online-exams/online-exams.controller';
+import { StudentOnlineExamsController } from './online-exams/student-online-exams.controller';
 
 @Module({
   imports: [
@@ -92,6 +102,12 @@ import { TeachingDashboardController } from './teaching-dashboard/teaching-dashb
       User,
       Student,
       AdmissionNumberSetting,
+      OnlineExam,
+      OnlineExamSection,
+      OnlineExamQuestion,
+      ExamAttempt,
+      ExamAttemptAnswer,
+      ExamAttemptEvent,
     ]),
   ],
   controllers: [
@@ -111,6 +127,8 @@ import { TeachingDashboardController } from './teaching-dashboard/teaching-dashb
     ReportCardsController,
     AcademicContextController,
     TeachingDashboardController,
+    OnlineExamsController,
+    StudentOnlineExamsController,
   ],
   providers: [
     AcademicYearsService,
@@ -129,6 +147,8 @@ import { TeachingDashboardController } from './teaching-dashboard/teaching-dashb
     ReportCardsService,
     AcademicContextService,
     TeachingDashboardService,
+    OnlineExamsService,
+    OnlineExamAttemptsService,
   ],
   exports: [AcademicContextService],
 })

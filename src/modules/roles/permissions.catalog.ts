@@ -128,4 +128,16 @@ export const PERMISSIONS: PermissionSeed[] = [
     key: PermissionKeys.VIEW_STUDENT_PORTAL,
     description: 'Access the student portal for your own records',
   },
+  {
+    key: PermissionKeys.MANAGE_ONLINE_EXAMS,
+    description: 'Create and manage every online exam in the school',
+  },
+  {
+    key: PermissionKeys.AUTHOR_ONLINE_EXAMS,
+    description: 'Create online exams for your assigned subject sections',
+  },
+  {
+    key: PermissionKeys.TAKE_ONLINE_EXAMS,
+    description: 'Take online exams assigned to your class',
+  },
 ];
