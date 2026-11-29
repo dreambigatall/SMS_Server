@@ -38,6 +38,11 @@ import {
 } from './dto/online-exam.dto';
 import { OnlineExamsService } from './services/online-exams.service';
 import { OnlineExamIntegrationService } from './services/online-exam-integration.service';
+import { QuestionBankService } from './services/question-bank.service';
+import {
+  ImportBankQuestionsDto,
+  SaveExamQuestionsToBankDto,
+} from './dto/question-bank.dto';
 
 const uuid = new ParseUUIDPipe({ version: '4' });
 
@@ -52,6 +57,7 @@ export class OnlineExamsController {
   constructor(
     private readonly exams: OnlineExamsService,
     private readonly integration: OnlineExamIntegrationService,
+    private readonly questionBank: QuestionBankService,
   ) {}
 
   @Get()
@@ -94,6 +100,28 @@ export class OnlineExamsController {
     @Body() dto: ReplaceOnlineExamQuestionsDto,
   ) {
     return this.exams.replaceQuestions(user, id, dto);
+  }
+
+  /** Appends question-bank items to a draft exam. */
+  @Post(':id/questions/import')
+  @HttpCode(HttpStatus.OK)
+  importQuestions(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('id', uuid) id: string,
+    @Body() dto: ImportBankQuestionsDto,
+  ) {
+    return this.questionBank.importIntoExam(user, id, dto);
+  }
+
+  /** Copies this exam's questions into the question bank. */
+  @Post(':id/questions/save-to-bank')
+  @HttpCode(HttpStatus.OK)
+  saveQuestionsToBank(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('id', uuid) id: string,
+    @Body() dto: SaveExamQuestionsToBankDto,
+  ) {
+    return this.questionBank.saveExamToBank(user, id, dto);
   }
 
   @Patch(':id/status')

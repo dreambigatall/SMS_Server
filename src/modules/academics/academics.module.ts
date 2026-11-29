@@ -76,6 +76,9 @@ import { OnlineExamSebConfig } from './entities/online-exam-seb-config.entity';
 import { OnlineExamAccommodation } from './entities/online-exam-accommodation.entity';
 import { OnlineExamScoreLink } from './entities/online-exam-score-link.entity';
 import { OnlineExamIntegrationService } from './online-exams/services/online-exam-integration.service';
+import { QuestionBankItem } from './entities/question-bank-item.entity';
+import { QuestionBankService } from './online-exams/services/question-bank.service';
+import { QuestionBankController } from './online-exams/question-bank.controller';
 
 @Module({
   imports: [
@@ -117,6 +120,7 @@ import { OnlineExamIntegrationService } from './online-exams/services/online-exa
       OnlineExamSebConfig,
       OnlineExamAccommodation,
       OnlineExamScoreLink,
+      QuestionBankItem,
     ]),
   ],
   controllers: [
@@ -139,6 +143,7 @@ import { OnlineExamIntegrationService } from './online-exams/services/online-exa
     OnlineExamsController,
     StudentOnlineExamsController,
     SebConfigController,
+    QuestionBankController,
   ],
   providers: [
     AcademicYearsService,
@@ -161,6 +166,7 @@ import { OnlineExamIntegrationService } from './online-exams/services/online-exa
     OnlineExamAttemptsService,
     SebService,
     OnlineExamIntegrationService,
+    QuestionBankService,
   ],
   exports: [AcademicContextService],
 })

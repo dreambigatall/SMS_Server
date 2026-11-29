@@ -19,11 +19,7 @@ import { AcademicYear } from '../../entities/academic-year.entity';
 import { ExamAttemptAnswer } from '../../entities/exam-attempt-answer.entity';
 import { ExamAttemptEvent } from '../../entities/exam-attempt-event.entity';
 import { ExamAttempt } from '../../entities/exam-attempt.entity';
-import {
-  OnlineExamQuestion,
-  QuestionAnswerKey,
-  QuestionOption,
-} from '../../entities/online-exam-question.entity';
+import { OnlineExamQuestion } from '../../entities/online-exam-question.entity';
 import { OnlineExamSection } from '../../entities/online-exam-section.entity';
 import { OnlineExam } from '../../entities/online-exam.entity';
 import { Section } from '../../entities/section.entity';
@@ -32,7 +28,6 @@ import { TeacherAssignment } from '../../entities/teacher-assignment.entity';
 import {
   CreateOnlineExamDto,
   GradeAttemptDto,
-  OnlineExamQuestionDto,
   OnlineExamsQueryDto,
   ReplaceOnlineExamQuestionsDto,
   UpdateOnlineExamDto,
@@ -44,11 +39,10 @@ import {
   ExamAttemptEventType,
   ExamAttemptStatus,
   OnlineExamStatus,
-  OnlineQuestionType,
   ResultsVisibility,
-  TRUE_FALSE_OPTIONS,
 } from '../enums/online-exam.enums';
 import { roundPoints } from './online-exam-grading';
+import { prepareQuestionInput } from './question-input';
 import { OnlineExamAttemptsService } from './online-exam-attempts.service';
 import { createHash } from 'crypto';
 import { OnlineExamSebConfig } from '../../entities/online-exam-seb-config.entity';
@@ -317,7 +311,7 @@ export class OnlineExamsService {
     }
 
     const prepared = dto.questions.map((q, index) =>
-      this.prepareQuestion(q, index),
+      prepareQuestionInput(q, index),
     );
     const total = roundPoints(prepared.reduce((sum, q) => sum + q.points, 0));
 
@@ -863,69 +857,6 @@ export class OnlineExamsService {
         { sectionIds: missing },
       );
     }
-  }
-
-  private prepareQuestion(q: OnlineExamQuestionDto, index: number) {
-    const label = `Question ${index + 1}`;
-    const fail = (msg: string) =>
-      new AppBadRequestException(
-        `${label}: ${msg}`,
-        AppErrorCodes.VALIDATION_ERROR,
-        {
-          index,
-        },
-      );
-
-    let options: QuestionOption[] = [];
-    const answerKey: QuestionAnswerKey = {};
-
-    if (q.type === OnlineQuestionType.TRUE_FALSE) {
-      options = TRUE_FALSE_OPTIONS.map((o) => ({ ...o }));
-    } else if (
-      q.type === OnlineQuestionType.SINGLE_CHOICE ||
-      q.type === OnlineQuestionType.MULTIPLE_CHOICE
-    ) {
-      options = (q.options ?? []).map((o) => ({
-        id: o.id,
-        text: o.text.trim(),
-      }));
-      if (options.length < 2) throw fail('add at least two options');
-      if (new Set(options.map((o) => o.id)).size !== options.length) {
-        throw fail('option ids must be unique');
-      }
-      if (options.some((o) => !o.text)) throw fail('options cannot be empty');
-    }
-
-    if (q.type === OnlineQuestionType.SHORT_ANSWER) {
-      answerKey.acceptedAnswers = [
-        ...new Set(
-          (q.acceptedAnswers ?? []).map((a) => a.trim()).filter(Boolean),
-        ),
-      ];
-    } else {
-      const ids = new Set(options.map((o) => o.id));
-      const correct = [...new Set(q.correctOptionIds ?? [])];
-      if (!correct.length) throw fail('mark the correct answer');
-      if (correct.some((id) => !ids.has(id))) {
-        throw fail('the correct answer must be one of the options');
-      }
-      if (
-        q.type !== OnlineQuestionType.MULTIPLE_CHOICE &&
-        correct.length !== 1
-      ) {
-        throw fail('exactly one option must be correct');
-      }
-      answerKey.correctOptionIds = correct;
-    }
-
-    return {
-      type: q.type,
-      prompt: q.prompt.trim(),
-      options,
-      answerKey,
-      points: roundPoints(q.points),
-      explanation: q.explanation?.trim() || null,
-    };
   }
 
   private async countAttempts(examIds: string[]) {

@@ -33,6 +33,7 @@ export const AppErrorCodes = {
   SEB_REQUIRED: 'SEB_REQUIRED',
   SEB_NOT_CONFIGURED: 'SEB_NOT_CONFIGURED',
   SEB_LINK_INVALID: 'SEB_LINK_INVALID',
+  DUPLICATE_QUESTION: 'DUPLICATE_QUESTION',
 } as const;
 
 export type AppErrorCode = (typeof AppErrorCodes)[keyof typeof AppErrorCodes];
