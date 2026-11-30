@@ -347,3 +347,23 @@ export class ExtendAttemptDto {
   @MaxLength(255)
   reason?: string;
 }
+
+export class GenerateSebConfigDto {
+  /** Turn on SEB's URL filter so only the school app and API can load. */
+  @IsOptional()
+  @IsBoolean()
+  restrictUrls?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  allowSpellCheck?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  allowReload?: boolean;
+
+  /** Switch "Require Safe Exam Browser" on after generating. */
+  @IsOptional()
+  @IsBoolean()
+  requireSeb?: boolean;
+}

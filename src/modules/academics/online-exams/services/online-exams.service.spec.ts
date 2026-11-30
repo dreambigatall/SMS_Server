@@ -24,6 +24,7 @@ type RepoMock = Record<string, jest.Mock>;
 describe('OnlineExamsService', () => {
   let service: OnlineExamsService;
   let repos: Map<unknown, RepoMock>;
+  let sebUrls: Record<string, unknown>;
   let attempts: {
     countQuestions: jest.Mock;
     loadQuestions: jest.Mock;
@@ -75,6 +76,7 @@ describe('OnlineExamsService', () => {
   });
 
   beforeEach(() => {
+    sebUrls = {};
     repos = new Map<unknown, RepoMock>([
       [OnlineExam, repo({ findOne: jest.fn().mockResolvedValue(exam()) })],
       [OnlineExamSection, repo()],
@@ -115,7 +117,10 @@ describe('OnlineExamsService', () => {
     service = new OnlineExamsService(
       dataSource as unknown as DataSource,
       attempts as unknown as OnlineExamAttemptsService,
-      { sebUrlsFor: () => ({}) } as unknown as SebService,
+      {
+        sebUrlsFor: () => sebUrls,
+        publicApiUrl: 'https://api.school.test',
+      } as unknown as SebService,
     );
   });
 
@@ -334,5 +339,62 @@ describe('OnlineExamsService', () => {
         buffer: Buffer.from('x'),
       }),
     ).rejects.toThrow('The file must have a .seb extension');
+  });
+
+  describe('generated .seb files', () => {
+    it('needs the public app URL', async () => {
+      await expect(
+        service.generateSebConfig(
+          manager,
+          'exam-1',
+          {},
+          'http://localhost:3000',
+        ),
+      ).rejects.toMatchObject({
+        response: { code: AppErrorCodes.SEB_NOT_CONFIGURED },
+      });
+    });
+
+    it('stores the file, registers its Config Key and replaces the old generated key', async () => {
+      sebUrls = {
+        examStartUrl: 'https://app.school.test/seb/start?exam=exam-1',
+        quitUrl: 'https://app.school.test/seb/finished',
+        appOrigins: ['https://app.school.test'],
+      };
+      const oldGenerated = '1'.repeat(64);
+      const manual = '2'.repeat(64);
+      repos
+        .get(OnlineExam)!
+        .findOne.mockResolvedValue(
+          exam({
+            sebConfigKeys: [manual, oldGenerated],
+          } as Partial<OnlineExam>),
+        );
+      repos.get(OnlineExamSebConfig)!.findOne.mockResolvedValue({
+        id: 'cfg-1',
+        configKey: oldGenerated,
+      });
+
+      await service.generateSebConfig(
+        manager,
+        'exam-1',
+        { requireSeb: true },
+        'http://localhost:3000',
+      );
+
+      const saved = repos.get(OnlineExamSebConfig)!.save.mock.calls[0][0];
+      expect(saved).toMatchObject({
+        id: 'cfg-1',
+        generated: true,
+        fileName: 'Algebra_quiz.seb',
+        configKey: expect.stringMatching(/^[a-f0-9]{64}$/),
+      });
+      expect(Buffer.isBuffer(saved.content)).toBe(true);
+      const update = repos
+        .get(OnlineExam)!
+        .update.mock.calls.find((c) => 'sebConfigKeys' in c[1])![1];
+      expect(update.sebConfigKeys).toEqual([manual, saved.configKey]);
+      expect(update.sebRequired).toBe(true);
+    });
   });
 });
