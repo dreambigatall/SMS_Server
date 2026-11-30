@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, In, IsNull } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull } from 'typeorm';
 import { RecordStatus } from '../../../../common/enums/record-status.enum';
 import { AppErrorCodes } from '../../../../common/errors/app-error-codes';
 import {
@@ -33,6 +33,7 @@ import {
   UpdateOnlineExamDto,
   UpdateOnlineExamStatusDto,
   UpdateSebSettingsDto,
+  GenerateSebConfigDto,
 } from '../dto/online-exam.dto';
 import {
   AttemptGradingStatus,
@@ -48,6 +49,11 @@ import { createHash } from 'crypto';
 import { OnlineExamSebConfig } from '../../entities/online-exam-seb-config.entity';
 import { normalizeSebKey } from '../seb/seb-verification';
 import { SebService } from '../seb/seb.service';
+import {
+  buildExamSebSettings,
+  computeConfigKey,
+  packSebFile,
+} from '../seb/seb-config-generator';
 
 const ALLOWED_TRANSITIONS: Record<OnlineExamStatus, OnlineExamStatus[]> = {
   [OnlineExamStatus.DRAFT]: [
@@ -433,6 +439,9 @@ export class OnlineExamsService {
             sizeBytes: file.sizeBytes,
             sha256: file.sha256,
             updatedAt: file.updatedAt,
+            generated: file.generated ?? false,
+            configKey: file.configKey ?? null,
+            generatorOptions: file.generatorOptions ?? null,
           }
         : null,
       ...this.seb.sebUrlsFor(exam.id),
@@ -494,18 +503,122 @@ export class OnlineExamsService {
 
     const repo = this.dataSource.getRepository(OnlineExamSebConfig);
     const existing = await repo.findOne({ where: { examId: exam.id } });
-    await repo.save(
-      repo.create({
-        ...(existing ? { id: existing.id } : {}),
-        examId: exam.id,
-        fileName,
-        content: file.buffer,
-        sizeBytes: file.buffer.length,
-        sha256: createHash('sha256').update(file.buffer).digest('hex'),
-        uploadedById: user.userId,
-      }),
-    );
+    await this.dataSource.transaction(async (manager) => {
+      await manager.getRepository(OnlineExamSebConfig).save(
+        repo.create({
+          ...(existing ? { id: existing.id } : {}),
+          examId: exam.id,
+          fileName,
+          content: file.buffer,
+          sizeBytes: file.buffer!.length,
+          sha256: createHash('sha256').update(file.buffer!).digest('hex'),
+          uploadedById: user.userId,
+          generated: false,
+          configKey: null,
+          generatorOptions: null,
+        }),
+      );
+      // A key we generated for the old file no longer matches anything.
+      await this.dropGeneratedKey(manager, exam, existing?.configKey);
+    });
     return this.getSebSettings(user, exam.id);
+  }
+
+  /**
+   * Builds the exam's .seb file on the server and registers its Config Key,
+   * so teachers don't need the SEB Config Tool.
+   */
+  async generateSebConfig(
+    user: CurrentUser,
+    examId: string,
+    dto: GenerateSebConfigDto,
+    apiBaseUrl: string,
+  ) {
+    const exam = await this.getExamForStaffOrThrow(user, examId);
+    this.assertSebEditable(exam);
+    const urls = this.seb.sebUrlsFor(exam.id);
+    if (!urls.examStartUrl || !urls.quitUrl) {
+      throw new AppBadRequestException(
+        'Set PUBLIC_APP_URL on the API server so the exam file can point to the app',
+        AppErrorCodes.SEB_NOT_CONFIGURED,
+      );
+    }
+
+    const options = {
+      restrictUrls: dto.restrictUrls ?? false,
+      allowSpellCheck: dto.allowSpellCheck ?? false,
+      allowReload: dto.allowReload ?? true,
+    };
+    const apiHost = new URL(this.seb.publicApiUrl ?? apiBaseUrl).host;
+    const appHosts = urls.appOrigins.map((o) => new URL(o).host);
+    const settings = buildExamSebSettings({
+      startUrl: urls.examStartUrl,
+      quitUrl: urls.quitUrl,
+      allowedHosts: [...appHosts, apiHost],
+      originatorVersion: 'SchoolHub_SEB_Generator_1.0',
+      ...options,
+    });
+    const content = packSebFile(settings);
+    const configKey = computeConfigKey(settings);
+    const fileName = `${exam.title.replace(/[^\w-]+/g, '_').slice(0, 60) || 'exam'}.seb`;
+
+    const repo = this.dataSource.getRepository(OnlineExamSebConfig);
+    const existing = await repo.findOne({ where: { examId: exam.id } });
+    await this.dataSource.transaction(async (manager) => {
+      await manager.getRepository(OnlineExamSebConfig).save(
+        repo.create({
+          ...(existing ? { id: existing.id } : {}),
+          examId: exam.id,
+          fileName,
+          content,
+          sizeBytes: content.length,
+          sha256: createHash('sha256').update(content).digest('hex'),
+          uploadedById: user.userId,
+          generated: true,
+          configKey,
+          generatorOptions: options,
+        }),
+      );
+      const keys = (exam.sebConfigKeys ?? []).filter(
+        (k) => k !== existing?.configKey,
+      );
+      await manager.getRepository(OnlineExam).update(
+        { id: exam.id },
+        {
+          sebConfigKeys: [...new Set([...keys, configKey])],
+          updatedById: user.userId,
+          ...(dto.requireSeb ? { sebRequired: true } : {}),
+        },
+      );
+    });
+    return this.getSebSettings(user, exam.id);
+  }
+
+  private async dropGeneratedKey(
+    manager: EntityManager,
+    exam: OnlineExam,
+    generatedKey: string | null | undefined,
+  ) {
+    if (!generatedKey || !exam.sebConfigKeys?.includes(generatedKey)) return;
+    await manager
+      .getRepository(OnlineExam)
+      .update(
+        { id: exam.id },
+        { sebConfigKeys: exam.sebConfigKeys.filter((k) => k !== generatedKey) },
+      );
+  }
+
+  /** Staff download of the exam's current .seb file. */
+  async downloadSebConfig(user: CurrentUser, examId: string) {
+    const exam = await this.getExamForStaffOrThrow(user, examId);
+    const file = await this.dataSource
+      .getRepository(OnlineExamSebConfig)
+      .createQueryBuilder('f')
+      .addSelect('f.content')
+      .where('f.examId = :examId', { examId: exam.id })
+      .getOne();
+    if (!file) throw new NotFoundException('This exam has no .seb file yet');
+    return { fileName: file.fileName, content: file.content };
   }
 
   async removeSebConfig(user: CurrentUser, examId: string) {
@@ -517,9 +630,15 @@ export class OnlineExamsService {
         AppErrorCodes.ONLINE_EXAM_LOCKED,
       );
     }
-    await this.dataSource
+    const existing = await this.dataSource
       .getRepository(OnlineExamSebConfig)
-      .delete({ examId: exam.id });
+      .findOne({ where: { examId: exam.id } });
+    await this.dataSource.transaction(async (manager) => {
+      await manager
+        .getRepository(OnlineExamSebConfig)
+        .delete({ examId: exam.id });
+      await this.dropGeneratedKey(manager, exam, existing?.configKey);
+    });
     return this.getSebSettings(user, exam.id);
   }
 

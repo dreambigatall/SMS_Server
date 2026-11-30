@@ -11,11 +11,14 @@ import {
   Post,
   Put,
   Query,
+  Req,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import type { Request, Response } from 'express';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../auth/guards/permissions.guard';
 import { RequireAnyPermissions } from '../../auth/permissions.decorator';
@@ -32,6 +35,7 @@ import {
   UpdateOnlineExamDto,
   UpdateOnlineExamStatusDto,
   UpdateSebSettingsDto,
+  GenerateSebConfigDto,
   ExtendAttemptDto,
   PushScoresDto,
   SetAccommodationDto,
@@ -161,6 +165,40 @@ export class OnlineExamsController {
     @UploadedFile() file: Express.Multer.File | undefined,
   ) {
     return this.exams.uploadSebConfig(user, id, file);
+  }
+
+  /** Builds the .seb file on the server and registers its Config Key. */
+  @Post(':id/seb/generate')
+  @HttpCode(HttpStatus.OK)
+  generateSebConfig(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('id', uuid) id: string,
+    @Body() dto: GenerateSebConfigDto,
+    @Req() req: Request,
+  ) {
+    return this.exams.generateSebConfig(
+      user,
+      id,
+      dto,
+      `${req.protocol}://${req.get('host') ?? 'localhost'}`,
+    );
+  }
+
+  @Get(':id/seb/config-file')
+  async downloadSebConfig(
+    @CurrentUserDecorator() user: CurrentUser,
+    @Param('id', uuid) id: string,
+    @Res() res: Response,
+  ) {
+    const file = await this.exams.downloadSebConfig(user, id);
+    res
+      .status(200)
+      .set({
+        'Content-Type': 'application/seb',
+        'Content-Disposition': `attachment; filename="${file.fileName.replace(/[^\w.-]+/g, '_')}"`,
+        'Cache-Control': 'no-store',
+      })
+      .send(file.content);
   }
 
   @Delete(':id/seb/config-file')

@@ -41,6 +41,18 @@ export class OnlineExamSebConfig {
   @Column({ type: 'uuid', nullable: true })
   uploadedById?: string | null;
 
+  /** True when the server built this file (Phase 6) instead of an upload. */
+  @Column({ type: 'boolean', default: false })
+  generated!: boolean;
+
+  /** Config Key the server computed for a generated file. */
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  configKey?: string | null;
+
+  /** Options used to generate the file, to regenerate with the same choices. */
+  @Column({ type: 'jsonb', nullable: true })
+  generatorOptions?: Record<string, unknown> | null;
+
   @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt!: Date;
 }
