@@ -30,6 +30,7 @@ export function buildCorsOptions(
       'X-SEB-Page-Url',
       'X-SEB-JS-Config-Key-Hash',
       'X-SEB-JS-Browser-Exam-Key-Hash',
+      'X-SEB-Attempt-Token',
     ],
     maxAge: 600,
   };
