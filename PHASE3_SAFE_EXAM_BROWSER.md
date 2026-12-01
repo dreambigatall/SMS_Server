@@ -67,6 +67,19 @@ You can't publish an exam that requires SEB until both the file and a key are pr
 | POST | `/api/student/online-exams/:examId/seb-launch` | student → `{ sebUrl, downloadUrl, expiresAt }` |
 | GET | `/api/seb/config/:token.seb` | public, signed token, rate-limited |
 
+## Per-attempt SEB pass (fix for stale keys mid-exam)
+
+SEB's key hashes are tied to the page URL. In this single-page app the page can change (for example `/seb/start` → `/seb/attempt/…`) without a reload, and SEB then sends hashes for the wrong URL. Real tests showed the start passing and every answer save afterwards refused with `KEY_MISMATCH`.
+
+The fix has two parts:
+
+- **The pass:** when a request for an attempt passes the real key check (the start, or loading the attempt), the response includes `sebSessionToken`. The token is an HMAC over the attempt id, the student and a hash of the browser's user agent, signed with `JWT_SECRET:seb-attempt`.
+- **Sending it back:** the frontend keeps the token in `sessionStorage` (in SEB's own tab only) and sends it as `X-SEB-Attempt-Token` on that attempt's later requests. The server accepts a valid pass in place of fresh hashes, and only while the attempt is in progress.
+
+Inside SEB, opening an attempt is also a full page load, so SEB computes fresh hashes for the exam page.
+
+What this changes for security: a student would have to copy the pass *and* their access token out of SEB's locked-down window into another browser that sends the same user agent. That is the same bar as stealing the login session itself. Every real check failure is still logged.
+
 ## Security notes — be honest with your school
 
 - SEB locks down the student's computer: no other apps, copy/paste, screenshots, and VMs are detected if configured. The server makes sure answers can only come from SEB.
@@ -86,6 +99,7 @@ You can't publish an exam that requires SEB until both the file and a key are pr
 - [ ] Normal browser, SEB-required exam → the *Start in SEB* dialog. Calling the API directly returns `403 SEB_REQUIRED`.
 - [ ] SEB with the uploaded config → the exam starts. The teacher's results show **SEB**.
 - [ ] Change one setting in the Config Tool and re-save without updating the key → refused with `KEY_MISMATCH` in the activity log.
+- [ ] Inside SEB, answers save (no "not saved yet") and the activity log has no `SEB_CHECK_FAILED` after `STARTED`.
 - [ ] Submit inside SEB → *Finish and exit* closes SEB via the Quit URL.
 - [ ] Behind the production proxy: if SEB is refused with `KEY_MISMATCH`, set `PUBLIC_API_URL` to the exact public origin.
 

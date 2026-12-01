@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHash, createHmac, timingSafeEqual } from 'crypto';
 import { AppErrorCodes } from '../../../../common/errors/app-error-codes';
 import {
   AppBadRequestException,
@@ -141,6 +141,46 @@ export class SebService {
       throw invalid();
     }
     return payload;
+  }
+
+  // ---- per-attempt SEB pass
+  //
+  // SEB's key hashes are tied to a URL, and in a single-page app the page URL
+  // changes without a reload, so they can go stale mid-exam. Once a request
+  // for an attempt has passed the real key check, the server hands back this
+  // signed pass; later requests for the same attempt, by the same student, in
+  // the same browser (user agent) may present it instead of fresh hashes.
+  // It only works while the attempt is in progress.
+
+  createAttemptToken(
+    attempt: { id: string; userId: string },
+    userAgent: string | null | undefined,
+  ): string {
+    return this.signAttempt(attempt, userAgent);
+  }
+
+  verifyAttemptToken(
+    token: string | undefined,
+    attempt: { id: string; userId: string },
+    userAgent: string | null | undefined,
+  ): boolean {
+    if (!token || token.length > 128) return false;
+    const expected = Buffer.from(this.signAttempt(attempt, userAgent));
+    const given = Buffer.from(token);
+    return expected.length === given.length && timingSafeEqual(expected, given);
+  }
+
+  private signAttempt(
+    attempt: { id: string; userId: string },
+    userAgent: string | null | undefined,
+  ): string {
+    const secret = this.config.getOrThrow<string>('JWT_SECRET');
+    const agent = createHash('sha256')
+      .update(userAgent ?? '')
+      .digest('hex');
+    return createHmac('sha256', `${secret}:seb-attempt`)
+      .update(`${attempt.id}.${attempt.userId}.${agent}`)
+      .digest('base64url');
   }
 
   /** sebs:// makes SEB download over HTTPS; seb:// over plain HTTP. */

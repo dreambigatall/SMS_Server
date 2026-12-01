@@ -211,6 +211,13 @@ export class OnlineExamAttemptsService
       );
     }
     const sebCheck = this.seb.assertAllowed(exam, meta.seb);
+    const passFor = (a: ExamAttempt) =>
+      sebCheck?.ok
+        ? this.seb.createAttemptToken(
+            { id: a.id, userId: a.userId },
+            meta.userAgent,
+          )
+        : undefined;
 
     const attemptsRepo = this.dataSource.getRepository(ExamAttempt);
     const existing = await attemptsRepo.findOne({
@@ -226,7 +233,7 @@ export class OnlineExamAttemptsService
         await this.logEvent(existing.id, ExamAttemptEventType.RESUMED, {
           ip: meta.ip,
         });
-        return this.buildAttemptView(existing, exam);
+        return this.buildAttemptView(existing, exam, passFor(existing));
       }
       await this.finalizeAttempt(existing.id, ExamAttemptStatus.AUTO_SUBMITTED);
     }
@@ -288,7 +295,9 @@ export class OnlineExamAttemptsService
             deletedAt: IsNull(),
           },
         });
-        if (winner) return this.buildAttemptView(winner, exam);
+        if (winner) {
+          return this.buildAttemptView(winner, exam, passFor(winner));
+        }
       }
       throw err;
     }
@@ -296,7 +305,7 @@ export class OnlineExamAttemptsService
     await this.logEvent(attempt.id, ExamAttemptEventType.STARTED, {
       ip: meta.ip,
     });
-    return this.buildAttemptView(attempt, exam);
+    return this.buildAttemptView(attempt, exam, passFor(attempt));
   }
 
   async getAttempt(
@@ -305,8 +314,9 @@ export class OnlineExamAttemptsService
     meta: RequestMeta = {},
   ) {
     let attempt = await this.getOwnAttemptOrThrow(user, attemptId);
+    let sebPass: string | undefined;
     if (attempt.attemptStatus === ExamAttemptStatus.IN_PROGRESS) {
-      await this.assertSebForAttempt(attempt, meta);
+      sebPass = await this.assertSebForAttempt(attempt, meta);
     }
     if (
       attempt.attemptStatus === ExamAttemptStatus.IN_PROGRESS &&
@@ -318,7 +328,7 @@ export class OnlineExamAttemptsService
           ExamAttemptStatus.AUTO_SUBMITTED,
         )) ?? attempt;
     }
-    return this.buildAttemptView(attempt, attempt.exam);
+    return this.buildAttemptView(attempt, attempt.exam, sebPass);
   }
 
   /** Lightweight poll: deadline (may be extended by a teacher) and status. */
@@ -573,9 +583,31 @@ export class OnlineExamAttemptsService
     return { fileName: file.fileName, content: file.content };
   }
 
-  private async assertSebForAttempt(attempt: ExamAttempt, meta: RequestMeta) {
+  /**
+   * Enforces Safe Exam Browser for an attempt. A valid per-attempt pass is
+   * enough; otherwise the request's key hashes must match, and then a fresh
+   * pass is returned so the client can keep using it.
+   */
+  private async assertSebForAttempt(
+    attempt: ExamAttempt,
+    meta: RequestMeta,
+  ): Promise<string | undefined> {
+    if (!attempt.exam.sebRequired) return undefined;
+    if (
+      this.seb.verifyAttemptToken(
+        meta.seb?.attemptToken,
+        { id: attempt.id, userId: attempt.userId },
+        meta.userAgent,
+      )
+    ) {
+      return undefined;
+    }
     try {
       this.seb.assertAllowed(attempt.exam, meta.seb);
+      return this.seb.createAttemptToken(
+        { id: attempt.id, userId: attempt.userId },
+        meta.userAgent,
+      );
     } catch (err) {
       await this.logEvent(attempt.id, ExamAttemptEventType.SEB_CHECK_FAILED, {
         ip: meta.ip,
@@ -769,9 +801,15 @@ export class OnlineExamAttemptsService
 
   // ---------------------------------------------------------------- private
 
-  private async buildAttemptView(attempt: ExamAttempt, exam: OnlineExam) {
+  private async buildAttemptView(
+    attempt: ExamAttempt,
+    exam: OnlineExam,
+    sebSessionToken?: string,
+  ) {
     const inProgress = attempt.attemptStatus === ExamAttemptStatus.IN_PROGRESS;
     const base = {
+      // Per-attempt SEB pass; the client sends it back as X-SEB-Attempt-Token.
+      ...(inProgress && sebSessionToken ? { sebSessionToken } : {}),
       attempt: {
         id: attempt.id,
         attemptNumber: attempt.attemptNumber,

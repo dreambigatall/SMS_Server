@@ -415,6 +415,101 @@ describe('OnlineExamAttemptsService', () => {
       expect(repos.get(ExamAttemptAnswer)!.upsert).not.toHaveBeenCalled();
     });
 
+    describe('per-attempt SEB pass', () => {
+      const SEB_UA = 'Mozilla/5.0 Chrome/152 SEB/3.10.3 (x64)';
+      const inProgress = () => ({
+        id: 'attempt-1',
+        examId: 'exam-1',
+        userId: 'user-s',
+        attemptStatus: ExamAttemptStatus.IN_PROGRESS,
+        deadlineAt: new Date(Date.now() + 600_000),
+        exam: sebExam(),
+      });
+      const pass = (ua = SEB_UA) =>
+        sebService.createAttemptToken(
+          { id: 'attempt-1', userId: 'user-s' },
+          ua,
+        );
+      const saveWith = (attemptToken: string | undefined, userAgent: string) =>
+        service.saveAnswer(
+          student,
+          'attempt-1',
+          'q1',
+          { answer: { optionId: 'nope' } },
+          {
+            userAgent,
+            // Stale key hash: computed for a different page URL.
+            seb: {
+              absoluteUrl: url,
+              jsPageUrl: 'https://app.school.test/seb/attempt/attempt-1',
+              jsConfigKeyHash: sebHash(
+                'https://app.school.test/seb/start',
+                SEB_KEY,
+              ),
+              attemptToken,
+            },
+          },
+        );
+
+      beforeEach(() => {
+        repos.get(ExamAttempt)!.findOne.mockResolvedValue(inProgress());
+        repos.get(OnlineExamQuestion)!.findOne.mockResolvedValue(questions[0]);
+      });
+
+      it('is handed out when the start passes the key check', async () => {
+        const view = await service.startAttempt(student, 'exam-1', {
+          userAgent: SEB_UA,
+          seb: { absoluteUrl: url, configKeyHash: sebHash(url, SEB_KEY) },
+        });
+        expect(view).toHaveProperty('sebSessionToken');
+        const token = (view as { sebSessionToken?: string }).sebSessionToken;
+        expect(
+          sebService.verifyAttemptToken(
+            token,
+            { id: view.attempt.id, userId: 'user-s' },
+            SEB_UA,
+          ),
+        ).toBe(true);
+      });
+
+      it('lets later requests through when the key hashes went stale', async () => {
+        // Gets past the SEB check and fails on the (deliberately) bad answer.
+        await expect(saveWith(pass(), SEB_UA)).rejects.toMatchObject({
+          response: { code: AppErrorCodes.INVALID_ANSWER },
+        });
+        expect(repos.get(ExamAttemptEvent)!.save).not.toHaveBeenCalledWith(
+          expect.objectContaining({ type: 'SEB_CHECK_FAILED' }),
+        );
+      });
+
+      it('is refused from another browser or for another attempt', async () => {
+        await expect(saveWith(pass(), 'Chrome/158')).rejects.toMatchObject({
+          response: { code: AppErrorCodes.SEB_REQUIRED },
+        });
+        const other = sebService.createAttemptToken(
+          { id: 'attempt-2', userId: 'user-s' },
+          SEB_UA,
+        );
+        await expect(saveWith(other, SEB_UA)).rejects.toMatchObject({
+          response: { code: AppErrorCodes.SEB_REQUIRED },
+        });
+        await expect(saveWith('forged', SEB_UA)).rejects.toMatchObject({
+          response: { code: AppErrorCodes.SEB_REQUIRED },
+        });
+      });
+
+      it('is not needed for exams without SEB', async () => {
+        repos.get(ExamAttempt)!.findOne.mockResolvedValue({
+          ...inProgress(),
+          exam: openExam(),
+        });
+        const view = await service.getAttempt(student, 'attempt-1', {
+          userAgent: SEB_UA,
+        });
+        expect(view).not.toHaveProperty('sebSessionToken');
+      });
+    });
+
     it('issues a signed sebs:// launch link', async () => {
       const launch = await service.createSebLaunch(
         student,

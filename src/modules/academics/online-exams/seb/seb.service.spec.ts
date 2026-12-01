@@ -26,6 +26,22 @@ describe('SebService', () => {
     });
   });
 
+  it('binds the attempt pass to attempt, student and browser', () => {
+    const attempt = { id: 'attempt-1', userId: 'user-1' };
+    const ua = 'Mozilla/5.0 SEB/3.10.3';
+    const token = service.createAttemptToken(attempt, ua);
+    expect(service.verifyAttemptToken(token, attempt, ua)).toBe(true);
+    expect(service.verifyAttemptToken(token, attempt, 'Chrome')).toBe(false);
+    expect(
+      service.verifyAttemptToken(token, { ...attempt, userId: 'user-2' }, ua),
+    ).toBe(false);
+    expect(
+      service.verifyAttemptToken(token, { ...attempt, id: 'attempt-2' }, ua),
+    ).toBe(false);
+    expect(service.verifyAttemptToken(undefined, attempt, ua)).toBe(false);
+    expect(service.verifyAttemptToken('', attempt, ua)).toBe(false);
+  });
+
   it('round-trips a signed launch token', () => {
     const { token } = service.createLinkToken({
       examId: 'exam-1',

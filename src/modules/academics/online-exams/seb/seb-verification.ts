@@ -24,6 +24,8 @@ export type SebRequestContext = {
   jsPageUrl?: string;
   jsConfigKeyHash?: string;
   jsBrowserExamKeyHash?: string;
+  /** Per-attempt pass issued after a successful key check (see SebService). */
+  attemptToken?: string;
   userAgent?: string;
 };
 
@@ -153,6 +155,7 @@ export function buildSebContext(
     jsPageUrl: header(req, 'x-seb-page-url'),
     jsConfigKeyHash: header(req, 'x-seb-js-config-key-hash'),
     jsBrowserExamKeyHash: header(req, 'x-seb-js-browser-exam-key-hash'),
+    attemptToken: header(req, 'x-seb-attempt-token'),
     userAgent: header(req, 'user-agent'),
   };
 }
