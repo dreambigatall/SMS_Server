@@ -9,6 +9,7 @@ import { DataSource, In, IsNull } from 'typeorm';
 import { RecordStatus } from '../../../../common/enums/record-status.enum';
 import { AppErrorCodes } from '../../../../common/errors/app-error-codes';
 import {
+  AppBadRequestException,
   AppConflictException,
   AppForbiddenException,
 } from '../../../../common/errors/app-exceptions';
@@ -21,6 +22,7 @@ import { TeacherAssignment } from '../../entities/teacher-assignment.entity';
 import {
   CreateBankQuestionDto,
   ImportBankQuestionsDto,
+  ImportQuestionsDto,
   QuestionBankQueryDto,
   SaveExamQuestionsToBankDto,
   UpdateBankQuestionDto,
@@ -30,10 +32,18 @@ import { OnlineExamStatus } from '../enums/online-exam.enums';
 import { OnlineExamAttemptsService } from './online-exam-attempts.service';
 import { OnlineExamsService } from './online-exams.service';
 import {
+  PreparedQuestion,
   prepareQuestionInput,
   questionContentHash,
   toQuestionDto,
 } from './question-input';
+import {
+  IMPORT_MAX_FILE_BYTES,
+  ImportRow,
+  QuestionImportError,
+  buildQuestionTemplate,
+  parseQuestionWorkbook,
+} from './question-import';
 
 export function normalizeTags(tags: string[] | undefined): string[] {
   return [
@@ -205,6 +215,152 @@ export class QuestionBankService {
     return { deleted: true };
   }
 
+  // --------------------------------------------------------- excel import
+
+  /** The blank .xlsx template teachers fill in. */
+  importTemplate(): Promise<Buffer> {
+    return buildQuestionTemplate();
+  }
+
+  /**
+   * Reads an uploaded workbook and reports, row by row, what would be
+   * imported. Saves nothing: the teacher reviews this, then calls
+   * importQuestions with the rows they keep.
+   */
+  async previewImport(
+    user: CurrentUser,
+    subjectId: string | undefined,
+    file: { originalname?: string; buffer?: Buffer; size?: number } | undefined,
+  ) {
+    if (!file?.buffer?.length) {
+      throw new BadRequestException('Choose an Excel file (.xlsx) to upload');
+    }
+    if (!/\.xlsx$/i.test(file.originalname ?? '')) {
+      throw new BadRequestException(
+        'Only Excel workbooks (.xlsx) can be imported. In Excel, use File → Save As → Excel Workbook.',
+      );
+    }
+    if (file.buffer.length > IMPORT_MAX_FILE_BYTES) {
+      throw new BadRequestException('The file is larger than 2 MB');
+    }
+    if (subjectId) await this.assertCanUseSubject(user, subjectId);
+
+    let parsed: ImportRow[];
+    try {
+      parsed = await parseQuestionWorkbook(file.buffer);
+    } catch (err) {
+      if (err instanceof QuestionImportError) {
+        throw new AppBadRequestException(
+          err.message,
+          AppErrorCodes.VALIDATION_ERROR,
+        );
+      }
+      throw err;
+    }
+
+    // Run the same checks as the question form, and spot duplicates.
+    const rows = parsed.map((row) => {
+      let prepared: PreparedQuestion | null = null;
+      const errors = [...row.errors];
+      if (row.question) {
+        try {
+          prepared = prepareQuestionInput(row.question, 0, 'Row');
+        } catch (err) {
+          errors.push(this.validationMessage(err));
+        }
+      }
+      return {
+        ...row,
+        question: errors.length ? null : row.question,
+        errors,
+        hash: prepared && !errors.length ? questionContentHash(prepared) : null,
+      };
+    });
+
+    const inBank = subjectId
+      ? await this.existingHashes(
+          user,
+          subjectId,
+          rows.map((r) => r.hash).filter((h): h is string => !!h),
+        )
+      : new Set<string>();
+    const seen = new Set<string>();
+    const result = rows.map(({ hash, ...row }) => {
+      let duplicate: 'IN_BANK' | 'IN_FILE' | null = null;
+      if (hash && inBank.has(hash)) duplicate = 'IN_BANK';
+      else if (hash && seen.has(hash)) duplicate = 'IN_FILE';
+      if (hash) seen.add(hash);
+      return { ...row, duplicate };
+    });
+
+    return {
+      fileName: (file.originalname ?? '').slice(0, 200),
+      rows: result,
+      summary: {
+        total: result.length,
+        ready: result.filter((r) => r.question && !r.duplicate).length,
+        withErrors: result.filter((r) => r.errors.length).length,
+        duplicates: result.filter((r) => r.duplicate).length,
+      },
+    };
+  }
+
+  /** Saves reviewed questions from an import, skipping duplicates. */
+  async importQuestions(user: CurrentUser, dto: ImportQuestionsDto) {
+    await this.assertCanUseSubject(user, dto.subjectId);
+    if (dto.classLevelId) await this.assertClassLevel(user, dto.classLevelId);
+
+    const prepared = dto.questions.map((q, index) => {
+      const p = prepareQuestionInput(q, index);
+      return {
+        prepared: p,
+        hash: questionContentHash(p),
+        difficulty: q.difficulty ?? null,
+        tags: normalizeTags(q.tags),
+      };
+    });
+    const seen = await this.existingHashes(
+      user,
+      dto.subjectId,
+      prepared.map((p) => p.hash),
+    );
+    const fresh = prepared.filter(({ hash }) => {
+      if (seen.has(hash)) return false;
+      seen.add(hash);
+      return true;
+    });
+
+    if (fresh.length) {
+      const repo = this.dataSource.getRepository(QuestionBankItem);
+      await this.saveUnique(() =>
+        this.dataSource.transaction((manager) =>
+          manager.getRepository(QuestionBankItem).save(
+            fresh.map(({ prepared: p, hash, difficulty, tags }) =>
+              repo.create({
+                schoolId: user.schoolId,
+                subjectId: dto.subjectId,
+                classLevelId: dto.classLevelId ?? null,
+                type: p.type,
+                prompt: p.prompt,
+                options: p.options,
+                answerKey: p.answerKey,
+                points: p.points.toFixed(2),
+                explanation: p.explanation,
+                difficulty,
+                tags,
+                contentHash: hash,
+                createdByUserId: user.userId,
+                status: RecordStatus.ACTIVE,
+                createdById: user.userId,
+              }),
+            ),
+          ),
+        ),
+      );
+    }
+    return { saved: fresh.length, duplicates: prepared.length - fresh.length };
+  }
+
   // ---------------------------------------------------------------- exams
 
   /** Appends bank questions to a draft exam of the same subject. */
@@ -338,6 +494,31 @@ export class QuestionBankService {
   }
 
   // -------------------------------------------------------------- helpers
+
+  private async existingHashes(
+    user: CurrentUser,
+    subjectId: string,
+    hashes: string[],
+  ): Promise<Set<string>> {
+    if (!hashes.length) return new Set();
+    const rows = await this.dataSource.getRepository(QuestionBankItem).find({
+      where: {
+        schoolId: user.schoolId,
+        subjectId,
+        contentHash: In(hashes),
+        deletedAt: IsNull(),
+      },
+      select: ['contentHash'],
+    });
+    return new Set(rows.map((r) => r.contentHash));
+  }
+
+  private validationMessage(err: unknown): string {
+    const message = (err as { message?: unknown })?.message;
+    return typeof message === 'string'
+      ? message.replace(/^Row:\s*/, '').replace(/^./, (c) => c.toUpperCase())
+      : 'This row could not be read';
+  }
 
   private canManageAll(user: CurrentUser) {
     return !!user.permissions?.includes(PermissionKeys.MANAGE_ONLINE_EXAMS);

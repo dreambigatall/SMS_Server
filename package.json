@@ -24,7 +24,8 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
-    "seed:seb-demo": "ts-node -P tsconfig.typeorm.json src/database/seeds/seed-seb-demo.ts"
+    "seed:seb-demo": "ts-node -P tsconfig.typeorm.json src/database/seeds/seed-seb-demo.ts",
+    "seed:demo-extras": "ts-node -P tsconfig.typeorm.json src/database/seeds/seed-demo-school-extras.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",
@@ -39,6 +40,7 @@
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "dotenv": "^16.6.1",
+    "exceljs": "^4.4.0",
     "helmet": "^8.3.0",
     "joi": "^17.13.3",
     "passport": "^0.7.0",

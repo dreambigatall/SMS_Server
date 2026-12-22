@@ -11,6 +11,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator';
 import { QuestionDifficulty } from '../../entities/question-bank-item.entity';
 import { OnlineQuestionType } from '../enums/online-exam.enums';
@@ -126,4 +127,35 @@ export class SaveExamQuestionsToBankDto {
   @IsOptional()
   @IsEnum(QuestionDifficulty)
   difficulty?: QuestionDifficulty;
+}
+
+/** One reviewed question from an Excel import. */
+export class ImportQuestionItemDto extends OnlineExamQuestionDto {
+  @IsOptional()
+  @IsEnum(QuestionDifficulty)
+  difficulty?: QuestionDifficulty;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(40, { each: true })
+  tags?: string[];
+}
+
+/** Saves the questions the teacher kept after previewing an Excel file. */
+export class ImportQuestionsDto {
+  @IsUUID('4')
+  subjectId!: string;
+
+  @IsOptional()
+  @IsUUID('4')
+  classLevelId?: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => ImportQuestionItemDto)
+  questions!: ImportQuestionItemDto[];
 }

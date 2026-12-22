@@ -12,6 +12,8 @@ import {
 import { OnlineExamAttemptsService } from './online-exam-attempts.service';
 import { OnlineExamsService } from './online-exams.service';
 import { normalizeTags, QuestionBankService } from './question-bank.service';
+import ExcelJS from 'exceljs';
+import { buildQuestionTemplate } from './question-import';
 import { prepareQuestionInput, questionContentHash } from './question-input';
 
 type RepoMock = Record<string, jest.Mock>;
@@ -100,6 +102,8 @@ describe('QuestionBankService', () => {
     const dataSource = {
       manager: {},
       getRepository: (e: unknown) => repos.get(e),
+      transaction: (work: (m: unknown) => unknown) =>
+        work({ getRepository: (e: unknown) => repos.get(e) }),
     };
     exams = {
       getExamForStaffOrThrow: jest.fn().mockResolvedValue({
@@ -288,5 +292,118 @@ describe('QuestionBankService', () => {
     const saved = repos.get(QuestionBankItem)!.save.mock.calls[0][0];
     expect(saved).toHaveLength(1);
     expect(saved[0]).toMatchObject({ prompt: 'B', classLevelId: 'grade-9' });
+  });
+
+  describe('Excel import', () => {
+    const xlsx = async (rows: unknown[][]) => {
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet('Questions');
+      rows.forEach((r) => ws.addRow(r));
+      return {
+        originalname: 'questions.xlsx',
+        buffer: Buffer.from(await wb.xlsx.writeBuffer()),
+      };
+    };
+    const HEADER = [
+      'Type',
+      'Question',
+      'Option A',
+      'Option B',
+      'Correct answer',
+    ];
+
+    it('previews rows with errors and duplicates without saving anything', async () => {
+      const already = questionContentHash(prepareQuestionInput(tf, 0));
+      repos
+        .get(QuestionBankItem)!
+        .find.mockResolvedValue([{ contentHash: already }]);
+      const file = await xlsx([
+        HEADER,
+        ['True/False', tf.prompt, '', '', 'True'],
+        ['Single choice', '2 + 3?', '4', '5', 'B'],
+        ['Single choice', '2 + 3?', '4', '5', 'B'],
+        ['Single choice', 'Broken', '4', '', 'B'],
+      ]);
+
+      const preview = await service.previewImport(teacher, 'math', file);
+
+      expect(preview.summary).toEqual({
+        total: 4,
+        ready: 1,
+        withErrors: 1,
+        duplicates: 2,
+      });
+      expect(preview.rows.map((r) => [r.row, r.duplicate])).toEqual([
+        [2, 'IN_BANK'],
+        [3, null],
+        [4, 'IN_FILE'],
+        [5, null],
+      ]);
+      expect(preview.rows[3].errors[0]).toMatch(/at least two options/);
+      expect(repos.get(QuestionBankItem)!.save).not.toHaveBeenCalled();
+    });
+
+    it('refuses non-xlsx files and subjects the teacher does not teach', async () => {
+      await expect(
+        service.previewImport(teacher, undefined, {
+          originalname: 'questions.csv',
+          buffer: Buffer.from('a,b'),
+        }),
+      ).rejects.toThrow(/\.xlsx/);
+      await expect(
+        service.previewImport(teacher, 'history', await xlsx([HEADER])),
+      ).rejects.toMatchObject({
+        response: { code: AppErrorCodes.OUT_OF_SCOPE },
+      });
+    });
+
+    it('turns the template into a clean preview', async () => {
+      const preview = await service.previewImport(manager, 'math', {
+        originalname: 'question-bank-template.xlsx',
+        buffer: await buildQuestionTemplate(),
+      });
+      expect(preview.summary).toMatchObject({
+        total: 5,
+        ready: 5,
+        withErrors: 0,
+      });
+    });
+
+    it('saves reviewed questions in one go, skipping duplicates', async () => {
+      const already = questionContentHash(prepareQuestionInput(tf, 0));
+      repos
+        .get(QuestionBankItem)!
+        .find.mockResolvedValue([{ contentHash: already }]);
+      const choice = {
+        type: OnlineQuestionType.SINGLE_CHOICE,
+        prompt: '2 + 3?',
+        options: [
+          { id: 'a', text: '4' },
+          { id: 'b', text: '5' },
+        ],
+        correctOptionIds: ['b'],
+        points: 2,
+        difficulty: 'EASY' as never,
+        tags: ['Addition '],
+      };
+
+      const result = await service.importQuestions(teacher, {
+        subjectId: 'math',
+        classLevelId: 'grade-5',
+        questions: [tf, choice, choice],
+      });
+
+      expect(result).toEqual({ saved: 1, duplicates: 2 });
+      const saved = repos.get(QuestionBankItem)!.save.mock.calls[0][0];
+      expect(saved).toHaveLength(1);
+      expect(saved[0]).toMatchObject({
+        subjectId: 'math',
+        classLevelId: 'grade-5',
+        prompt: '2 + 3?',
+        difficulty: 'EASY',
+        tags: ['addition'],
+        createdByUserId: 'teacher-1',
+      });
+    });
   });
 });
